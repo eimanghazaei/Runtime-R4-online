@@ -249,6 +249,28 @@ class TestActiveFeatures:
 
 
 class TestRefreshActiveFeatures:
+    def test_discord_refresh_keeps_patched_brotli_version(self, monkeypatch):
+        installed = {
+            "discord.py": "2.7.1",
+            "brotlicffi": "1.2.1.0",
+            "aiohttp": "3.14.1",
+        }
+
+        def installed_version(package):
+            return installed[package]
+
+        import importlib.metadata
+
+        monkeypatch.setattr(importlib.metadata, "version", installed_version)
+        monkeypatch.setattr(ld, "active_features", lambda: ["platform.discord"])
+        monkeypatch.setattr(
+            ld,
+            "ensure",
+            lambda *args, **kwargs: pytest.fail("a patched Discord install must not be reinstalled"),
+        )
+
+        assert ld.refresh_active_features() == {"platform.discord": "current"}
+
     def test_no_active_features_returns_empty(self, monkeypatch):
         monkeypatch.setattr(ld, "active_features", lambda: [])
         assert ld.refresh_active_features() == {}
