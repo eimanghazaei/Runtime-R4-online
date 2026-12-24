@@ -203,3 +203,62 @@ def test_changed_html_or_yaml_requires_javascript_extraction(tmp_path, monkeypat
     (tmp_path / "javascript.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [run]}))
     changed.write_bytes(b"workflow.yml\0")
     assert inspect(tmp_path, baseline, changed) == 2
+
+
+def test_reviewed_pr_quality_applies_only_to_unchanged_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app.py").write_text("x = 1\n")
+    (tmp_path / "README.md").write_text("Documentation\n")
+    quality_finding = finding()
+    quality_finding["ruleId"] = "py/unused-import"
+    document = sarif([quality_finding])
+    run = document["runs"][0]
+    run["properties"]["incrementalMode"] = "diff-informed"
+    run["tool"]["driver"]["semanticVersion"] = "2.27.7"
+    run["tool"]["extensions"][0]["rules"].append({
+        "id": "py/unused-import", "properties": {"tags": ["quality"]},
+    })
+    sarif_path = tmp_path / "python.sarif"
+    sarif_path.write_text(json.dumps(document))
+    baseline = tmp_path / "baseline.json"
+    write_baseline(baseline, [])
+    changed = tmp_path / "changed-files.bin"
+    changed.write_bytes(b"README.md\0")
+    reviewed = tmp_path / "reviewed.json"
+    reviewed.write_text(json.dumps({
+        "schema": 1,
+        "language": "python",
+        "source_repository": "eimanghazaei/Runtime-R4-online",
+        "source_run": "https://github.com/eimanghazaei/Runtime-R4-online/actions/runs/123",
+        "source_head": "a" * 40,
+        "analysis_mode": "diff-informed",
+        "codeql_version": "2.27.7",
+        "open_security": 0,
+        "open_quality": 1,
+        "findings": {finding_key(quality_finding): 1},
+    }))
+
+    assert inspect(tmp_path, baseline, changed, pull_request=True) == 1
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 0
+    assert inspect(tmp_path, baseline, changed, reviewed_pr_quality_path=reviewed) == 2
+
+    changed.write_bytes(b"app.py\0")
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 2
+
+    changed.write_bytes(b"README.md\0")
+    run["tool"]["extensions"][0]["rules"][-1]["properties"]["tags"] = ["security"]
+    sarif_path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 2
+
+
+def test_incremental_analysis_cannot_stand_in_for_full_main_scan(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    write_baseline(baseline, [(finding(), 1)])
+    document = sarif([finding()])
+    document["runs"][0]["properties"]["incrementalMode"] = "diff-informed"
+    (tmp_path / "python.sarif").write_text(json.dumps(document))
+
+    assert inspect(tmp_path, baseline) == 2

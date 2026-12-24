@@ -27,7 +27,8 @@ def finding_key(result: dict) -> str:
 
 def inspect(directory: Path, baseline_path: Path | None = None,
             changed_files_path: Path | None = None,
-            pull_request: bool = False) -> int:
+            pull_request: bool = False,
+            reviewed_pr_quality_path: Path | None = None) -> int:
     paths = sorted(directory.glob("*.sarif"))
     if not paths:
         print(f"CodeQL SARIF missing in {directory}", file=sys.stderr)
@@ -36,6 +37,7 @@ def inspect(directory: Path, baseline_path: Path | None = None,
     current: Counter[str] = Counter()
     details: dict[str, tuple[str, str, int, str]] = {}
     run_metadata: list[dict] = []
+    reviewed_quality_count = 0
     try:
         for path in paths:
             document = json.loads(path.read_text(encoding="utf-8"))
@@ -107,6 +109,9 @@ def inspect(directory: Path, baseline_path: Path | None = None,
             if len(run_metadata) != 1:
                 raise ValueError("expected exactly one CodeQL analysis run per language")
             run = run_metadata[0]
+            incremental_mode = (run.get("properties") or {}).get("incrementalMode")
+            if incremental_mode and not pull_request:
+                raise ValueError("full branch analysis was replaced by incremental analysis")
             if not any(item.get("executionSuccessful") is True for item in run.get("invocations", [])):
                 raise ValueError("CodeQL analysis invocation was not successful")
             if (run.get("automationDetails") or {}).get("id") != f"/language:{language}/":
@@ -137,6 +142,7 @@ def inspect(directory: Path, baseline_path: Path | None = None,
             }
             if len(extracted) < extracted_count * 0.9:
                 raise ValueError("CodeQL source extraction coverage dropped unexpectedly")
+            changed: set[str] = set()
             if changed_files_path is not None:
                 changed = {name.decode("utf-8").replace("\\", "/") for name in
                            changed_files_path.read_bytes().split(b"\0") if name}
@@ -156,6 +162,41 @@ def inspect(directory: Path, baseline_path: Path | None = None,
                 )
                 if missing:
                     raise ValueError(f"CodeQL did not extract changed source files: {missing[:10]}")
+            if reviewed_pr_quality_path is not None:
+                if not pull_request or incremental_mode != "diff-informed" or changed_files_path is None:
+                    raise ValueError("reviewed PR quality findings require diff-informed PR analysis")
+                reviewed = json.loads(reviewed_pr_quality_path.read_text(encoding="utf-8"))
+                source_repo = reviewed.get("source_repository")
+                source_run = reviewed.get("source_run")
+                source_head = reviewed.get("source_head")
+                if (reviewed.get("schema") != 1 or reviewed.get("language") != language or
+                        reviewed.get("analysis_mode") != "diff-informed" or
+                        not isinstance(source_repo, str) or not source_repo or
+                        (os.environ.get("GITHUB_REPOSITORY") and
+                         source_repo != os.environ["GITHUB_REPOSITORY"]) or
+                        not isinstance(source_run, str) or not
+                        source_run.startswith(f"https://github.com/{source_repo}/actions/runs/") or
+                        not source_run.rsplit("/", 1)[-1].isdigit() or
+                        not isinstance(source_head, str) or len(source_head) != 40 or
+                        any(c not in "0123456789abcdef" for c in source_head) or
+                        reviewed.get("codeql_version") != run["tool"]["driver"].get("semanticVersion") or
+                        reviewed.get("open_security") != 0 or
+                        not isinstance(reviewed.get("findings"), dict)):
+                    raise ValueError("reviewed PR quality provenance is incomplete")
+                quality = Counter(reviewed["findings"])
+                if (any(type(count) is not int or count < 1 for count in quality.values()) or
+                        sum(quality.values()) != reviewed.get("open_quality")):
+                    raise ValueError("reviewed PR quality totals are inconsistent")
+                rules = {rule["id"]: rule for rule in query_sets[0]["rules"]}
+                for key in quality:
+                    rule_id, path, _, _ = json.loads(key)
+                    tags = set(rules[rule_id].get("properties", {}).get("tags", []))
+                    if ("security" in tags or not tags.intersection(
+                            {"quality", "reliability", "maintainability", "correctness"}) or
+                            path in changed or not Path(path).is_file() or key in baseline):
+                        raise ValueError(f"reviewed PR quality finding is not eligible: {rule_id} {path}")
+                baseline.update(quality)
+                reviewed_quality_count = sum(quality.values())
             if baseline and not current and not pull_request:
                 raise ValueError("CodeQL reported zero findings against a nonempty baseline")
     except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
@@ -172,23 +213,25 @@ def inspect(directory: Path, baseline_path: Path | None = None,
         f"{sum(absent.values())} absent from current SARIF against "
         f"{baseline_path if baseline_path else 'empty baseline'}"
     )
+    if reviewed_quality_count:
+        summary += f" (plus {reviewed_quality_count} reviewed PR-only quality findings)"
     print(summary)
     if sum(new.values()) > 100:
         print(f"... {sum(new.values()) - 100} more new findings", file=sys.stderr)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
             handle.write(f"### CodeQL existing-debt regression check\n\n{summary}\n\n")
-            handle.write("A passing check means no new findings against the reviewed baseline; it does not mean zero open findings.\n")
+            handle.write("A passing check means no new findings against the recorded baseline; it does not mean zero open findings. PR analysis is diff-informed and cannot replace a full main-branch scan.\n")
     return 1 if new else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3, 4):
-        print("usage: codeql_sarif_gate.py SARIF_DIRECTORY [BASELINE_JSON] [CHANGED_FILES_NUL]", file=sys.stderr)
+    if len(sys.argv) not in (2, 3, 4, 5):
+        print("usage: codeql_sarif_gate.py SARIF_DIRECTORY [BASELINE_JSON] [CHANGED_FILES_NUL] [REVIEWED_PR_QUALITY_JSON]", file=sys.stderr)
         raise SystemExit(2)
-    baseline_file = Path(sys.argv[2]) if len(sys.argv) == 3 else None
-    if len(sys.argv) == 4:
-        baseline_file = Path(sys.argv[2])
-    changed_files = Path(sys.argv[3]) if len(sys.argv) == 4 else None
+    baseline_file = Path(sys.argv[2]) if len(sys.argv) >= 3 else None
+    changed_files = Path(sys.argv[3]) if len(sys.argv) >= 4 else None
+    reviewed_quality = Path(sys.argv[4]) if len(sys.argv) == 5 else None
     raise SystemExit(inspect(Path(sys.argv[1]), baseline_file, changed_files,
-                             pull_request=os.environ.get("GITHUB_EVENT_NAME") == "pull_request"))
+                             pull_request=os.environ.get("GITHUB_EVENT_NAME") == "pull_request",
+                             reviewed_pr_quality_path=reviewed_quality))
