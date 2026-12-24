@@ -243,3 +243,12 @@ jobs:
         run: npm ci
       - name: Type, lint and workspace tests
         run: npm run check
+      - name: Website dependency lock graph
+        run: npm --prefix website run check:dependency-lock
+      - name: Install website lock
+        run: npm ci --prefix website
+      - name: Website typecheck
+        run: npm --prefix website run typecheck
+      - name: Website build
+        working-directory: website
+        run: npx --no-install docusaurus build

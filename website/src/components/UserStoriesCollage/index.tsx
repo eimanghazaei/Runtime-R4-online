@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import stories from '@site/src/data/userStories.json';
+import stories from '../../data/userStories.json';
 import styles from './styles.module.css';
 
 interface Story {
@@ -145,7 +145,7 @@ function sourceColor(source: string): string {
   }
 }
 
-export default function UserStoriesCollage(): JSX.Element {
+export default function UserStoriesCollage(): React.JSX.Element {
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [activeSource, setActiveSource] = useState<string>('all');
 
@@ -174,10 +174,7 @@ export default function UserStoriesCollage(): JSX.Element {
       <div className={styles.hero}>
         <h1>User Stories &amp; Use Cases</h1>
         <p>
-          What the Youtab Agent Runtime community is actually building. Every tile
-          below links to a real post, issue, video, or gist where someone
-          describes how they use Youtab &mdash; scraped from X, GitHub, Reddit,
-          Hacker News, YouTube, blogs, and podcasts.
+          Reviewed Youtab Agent Runtime use cases will appear here when available.
         </p>
         <div className={styles.meta}>
           <span><strong>{allStories.length}</strong> stories</span>
@@ -249,7 +246,9 @@ export default function UserStoriesCollage(): JSX.Element {
 
       {/* Collage grid */}
       {visible.length === 0 ? (
-        <div className={styles.empty}>No stories match that filter.</div>
+        <div className={styles.empty}>
+          {allStories.length === 0 ? 'No use cases have been published yet.' : 'No stories match that filter.'}
+        </div>
       ) : (
         <div className={styles.grid}>
           {visible.map((s) => {
@@ -293,19 +292,8 @@ export default function UserStoriesCollage(): JSX.Element {
       )}
 
       <div className={styles.footer}>
-        Built something with Youtab?{' '}
-        <a
-          href="https://github.com/eimanghazaei/Youtab-Agent-Runtime/edit/main/website/src/data/userStories.json"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Add your story to this page
-        </a>{' '}
-        by editing <code>userStories.json</code>, or post it in the{' '}
-        <a href="https://github.com/eimanghazaei/Youtab-Agent-Runtime/discussions" target="_blank" rel="noopener noreferrer">
-          Youtab B.V. Discord
-        </a>{' '}
-        and we&apos;ll pick it up.
+        For enterprise use, contact{' '}
+        <a href="mailto:support@youtabgroup.com">support@youtabgroup.com</a>.
       </div>
     </div>
   );
