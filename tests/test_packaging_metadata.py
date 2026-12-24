@@ -3,7 +3,7 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
+from packaging.version import Version
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +69,7 @@ _UPDATE_DOWNGRADE_GUARD_FLOORS = {
     # reviewed CVE pins must not slide back to stale versions that downgrade
     # already-patched user environments.
     "cryptography": (50, 0, 0),
+    "pillow": (13, 0, 0),
     "starlette": (1, 3, 1),
     "python-multipart": (0, 0, 32),
 }
@@ -244,6 +245,39 @@ def test_pyproject_and_lazy_deps_pins_agree():
         if eager[package] != lazy[package]
     }
     assert not conflicts, f"eager and lazy dependency pins diverge: {conflicts}"
+
+
+def test_security_dependency_floors_on_every_install_path():
+    """An install without the lockfile must not restore a vulnerable version."""
+    for package, floor in _UPDATE_DOWNGRADE_GUARD_FLOORS.items():
+        canonical = _canonical(package)
+        eager = [
+            spec for spec in _pyproject_pinned_specs()
+            if _canonical(_distribution_name(spec)) == canonical
+        ]
+        lazy = [
+            spec for spec in _lazy_deps_pinned_specs()
+            if _canonical(_distribution_name(spec)) == canonical
+        ]
+        assert eager, f"{package}: missing pyproject requirement"
+        for source, specs in (("pyproject", eager), ("lazy", lazy)):
+            for spec in specs:
+                exact = _PIN_RE.match(spec)
+                if exact:
+                    version = exact.group(2)
+                else:
+                    minimum = re.search(r">=\s*([0-9]+(?:\.[0-9]+)*)", spec)
+                    assert minimum, f"{source}: {package} has no security floor: {spec}"
+                    version = minimum.group(1)
+                assert Version(version) >= Version(".".join(map(str, floor))), (
+                    f"{source}: {package} allows {version}, below {'.'.join(map(str, floor))}"
+                )
+        locked = _locked_versions(package)
+        assert locked and all(
+            Version(version) >= Version(".".join(map(str, floor))) for version in locked
+        ), (
+            f"uv.lock: {package} is missing or below {'.'.join(map(str, floor))}: {locked}"
+        )
 
 
 def test_pyproject_pins_are_internally_consistent():
