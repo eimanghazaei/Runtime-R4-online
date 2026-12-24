@@ -545,6 +545,9 @@ def test_a_second_session_inherits_no_cooldown(wired):
     assert first._last_fire > 0.0, "the first session did not arm its cooldown"
     assert ww.stop_listening(owner=owner) is True
 
+    # Keep the second engine quiet until its initial state has been inspected.
+    # Otherwise its worker can fire before start_listening returns.
+    wired.fire = False
     second = ww.start_listening(lambda: fires.append(2), owner=owner, config={})
     try:
         assert second._last_fire == 0.0
@@ -552,6 +555,7 @@ def test_a_second_session_inherits_no_cooldown(wired):
             "a fresh session's fire gate is already closed"
         )
         assert second.cooldown == ww._FIRE_COOLDOWN_SECONDS
+        second.engine.fire = True
         _poll_until(lambda: 2 in fires, "the second session to fire")
     finally:
         assert ww.stop_listening(owner=owner) is True
