@@ -3,7 +3,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
 from packaging.version import Version
 
 
