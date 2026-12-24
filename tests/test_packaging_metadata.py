@@ -234,6 +234,18 @@ def _lazy_deps_pinned_specs():
     return specs
 
 
+def test_pyproject_and_lazy_deps_pins_agree():
+    """An update cannot reinstall a different exact pin through a lazy feature."""
+    eager = _pins_from_specs(_pyproject_pinned_specs())
+    lazy = _pins_from_specs(_lazy_deps_pinned_specs())
+    conflicts = {
+        package: (sorted(eager[package]), sorted(lazy[package]))
+        for package in sorted(eager.keys() & lazy.keys())
+        if eager[package] != lazy[package]
+    }
+    assert not conflicts, f"eager and lazy dependency pins diverge: {conflicts}"
+
+
 def test_pyproject_pins_are_internally_consistent():
     """No package may be exact-pinned to two different versions in pyproject.
 
