@@ -294,6 +294,9 @@ def _lazy_deps_by_feature():
 # each security package -> the lazy features that bundle an SDK pulling it and
 # must therefore carry the same pin as the pyproject extra.
 _REQUIRED_SECURITY_PINS = {
+    # Discord's attachment decoder must not reinstall an older Brotli build
+    # after the messaging extra has installed the patched version.
+    "brotlicffi": {"platform.discord"},
     # Every lazy messaging feature whose SDK pulls aiohttp transitively must
     # carry the patched floor directly: discord.py (aiohttp<4), slack-bolt,
     # mautrix/aiohttp-socks (aiohttp<4 / >=3.10), and microsoft-teams-apps —
