@@ -198,6 +198,19 @@ class TestCaptureLogSnapshotRedaction:
         assert snap.full_text is not None
         assert _REDACT_FIXTURE_TOKEN not in snap.full_text
 
+    def test_default_redacts_url_credentials_in_existing_logs(self, youtab_home_with_secret):
+        from youtab_agent_cli.debug import _capture_log_snapshot
+
+        (youtab_home_with_secret / "logs" / "agent.log").write_text(
+            "callback https://example.test/cb?token=opaque-secret-value\n",
+            encoding="utf-8",
+        )
+
+        snap = _capture_log_snapshot("agent", tail_lines=10)
+        assert "opaque-secret-value" not in snap.tail_text
+        assert snap.full_text is not None
+        assert "opaque-secret-value" not in snap.full_text
+
     def test_redact_false_passes_through(self, youtab_home_with_secret):
         from youtab_agent_cli.debug import _capture_log_snapshot
 

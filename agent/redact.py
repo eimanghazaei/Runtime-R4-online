@@ -975,11 +975,15 @@ def _has_http_method_substring(text: str) -> bool:
 
 
 class RedactingFormatter(logging.Formatter):
-    """Log formatter that redacts secrets from all log messages."""
+    """Log formatter that always redacts secrets, including URL credentials.
+
+    Logs are a durable egress boundary. The preference that permits unredacted
+    tool output must not disable redaction here.
+    """
 
     def __init__(self, fmt=None, datefmt=None, style='%', **kwargs):
         super().__init__(fmt, datefmt, style, **kwargs)
 
     def format(self, record: logging.LogRecord) -> str:
         original = super().format(record)
-        return redact_sensitive_text(original)
+        return redact_sensitive_text(original, force=True, redact_url_credentials=True)

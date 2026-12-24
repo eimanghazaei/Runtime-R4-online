@@ -206,6 +206,23 @@ class TestRedactingFormatter:
         assert "abc123def456" not in result
         assert "sk-pro" in result
 
+    def test_log_redaction_cannot_be_disabled_and_covers_url_credentials(self, monkeypatch):
+        monkeypatch.setattr("agent.redact._REDACT_ENABLED", False)
+        formatter = RedactingFormatter("%(message)s")
+        record = logging.LogRecord(
+            name="test",
+            level=logging.INFO,
+            pathname="",
+            lineno=0,
+            msg="session URL: https://example.test/cb?token=opaque-secret-value",
+            args=(),
+            exc_info=None,
+        )
+
+        result = formatter.format(record)
+        assert "opaque-secret-value" not in result
+        assert "token=***" in result
+
 
 class TestPrintenvSimulation:
     """Simulate what happens when the agent runs `env` or `printenv`."""
