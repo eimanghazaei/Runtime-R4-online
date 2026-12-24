@@ -23,6 +23,7 @@ from youtab_agent_cli.profiles import (
     normalize_profile_name,
     validate_profile_name,
     get_profile_dir,
+    profile_exists,
     create_profile,
     delete_profile,
     list_profiles,
@@ -105,6 +106,15 @@ class TestGetProfileDir:
         tmp_path = profile_env
         result = get_profile_dir("default")
         assert result == tmp_path / ".youtab-agent-runtime"
+
+    @pytest.mark.parametrize("name", ["../escape", "..", "a/b", "a\\b", "has space"])
+    def test_rejects_untrusted_names_at_path_boundary(self, profile_env, name):
+        with pytest.raises(ValueError):
+            get_profile_dir(name)
+
+    @pytest.mark.parametrize("name", ["../escape", "..", "a/b", "a\\b", "has space"])
+    def test_invalid_profile_cannot_exist(self, profile_env, name):
+        assert profile_exists(name) is False
 
 
 # ===================================================================

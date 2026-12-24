@@ -365,8 +365,9 @@ def validate_alias_name(name: str) -> None:
 
 
 def get_profile_dir(name: str) -> Path:
-    """Resolve a profile name to its YOUTAB_AGENT_HOME directory."""
+    """Resolve a validated profile name to its YOUTAB_AGENT_HOME directory."""
     canon = normalize_profile_name(name)
+    validate_profile_name(canon)
     if canon == "default":
         return _get_default_youtab_home()
     return _get_profiles_root() / canon
@@ -374,7 +375,11 @@ def get_profile_dir(name: str) -> Path:
 
 def profile_exists(name: str) -> bool:
     """Check whether a profile directory exists."""
-    canon = normalize_profile_name(name)
+    try:
+        canon = normalize_profile_name(name)
+        validate_profile_name(canon)
+    except ValueError:
+        return False
     if canon == "default":
         return True
     return get_profile_dir(canon).is_dir()
