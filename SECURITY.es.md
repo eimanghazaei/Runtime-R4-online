@@ -6,7 +6,7 @@ alcance para los informes de vulnerabilidades.
 
 ## 1. Reportar una Vulnerabilidad
 
-Reporta de forma privada a través de [GitHub Security Advisories](https://github.com/eimanghazaei/Youtab-Agent-Runtime/security/advisories/new)
+Reporta de forma privada a través de [GitHub Security Advisories](https://github.com/eimanghazaei/Runtime-R4-online/security/advisories/new)
 o **security@youtab.io**. No abras issues públicos para
 vulnerabilidades de seguridad. **Youtab Agent Runtime no opera un programa de
 recompensas por errores.**

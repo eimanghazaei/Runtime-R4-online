@@ -1,9 +1,9 @@
 # Youtab Desktop ☤
 
 <p align="center">
-  <a href="https://github.com/eimanghazaei/Youtab-Agent-Runtime/releases"><img src="https://img.shields.io/badge/Download-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-FFD700?style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/eimanghazaei/Runtime-R4-online/releases"><img src="https://img.shields.io/badge/Download-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-FFD700?style=for-the-badge" alt="Download"></a>
   <a href="https://youtab-agent-runtime.youtab.io/docs/"><img src="https://img.shields.io/badge/Docs-youtab--agent.youtab.io-FFD700?style=for-the-badge" alt="Documentation"></a>
-  <a href="https://github.com/eimanghazaei/Youtab-Agent-Runtime/discussions"><img src="https://img.shields.io/badge/Discussions-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Discussions"></a>
+  <a href="https://github.com/eimanghazaei/Runtime-R4-online/issues"><img src="https://img.shields.io/badge/Issues-2EA043?style=for-the-badge&logo=github&logoColor=white" alt="Issues"></a>
   <a href="https://github.com/eimanghazaei/Runtime-R4-online/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Enterprise%20authorization-blue?style=for-the-badge" alt="Enterprise authorization required"></a>
 </p>
 
@@ -203,9 +203,9 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\youtab\youtab-agent-runtime\venv"
 
 ## Community
 
-- 💬 [Discussions](https://github.com/eimanghazaei/Youtab-Agent-Runtime/discussions)
+- 💬 [Questions](https://github.com/eimanghazaei/Runtime-R4-online/issues)
 - 📖 [Documentation](https://youtab-agent-runtime.youtab.io/docs/)
-- 🐛 [Issues](https://github.com/eimanghazaei/Youtab-Agent-Runtime/issues)
+- 🐛 [Issues](https://github.com/eimanghazaei/Runtime-R4-online/issues)
 
 ---
 

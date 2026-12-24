@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 💬 Youtab B.V. Discord
+  - name: 💬 Questions
     url: https://github.com/eimanghazaei/Runtime-R4-online/issues
-    about: For quick questions, showcasing projects, sharing skills, and community chat.
+    about: Ask a question about this repository.
   - name: 📖 Documentation
     url: https://github.com/eimanghazaei/Runtime-R4-online/blob/main/README.md
     about: Check the README and docs before opening an issue.
