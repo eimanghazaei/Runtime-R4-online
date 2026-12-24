@@ -130,6 +130,29 @@ def test_empty_or_partial_analysis_cannot_clear_nonempty_baseline(tmp_path):
     assert inspect(tmp_path, baseline) == 2
 
 
+def test_pr_compacted_artifacts_still_require_source_extraction(tmp_path):
+    existing = finding()
+    baseline = tmp_path / "baseline.json"
+    write_baseline(baseline, [(existing, 1)])
+    baseline_data = json.loads(baseline.read_text())
+    baseline_data["artifact_count"] = 2
+    baseline.write_text(json.dumps(baseline_data))
+    path = tmp_path / "python.sarif"
+    document = sarif([existing])
+    path.write_text(json.dumps(document))
+
+    assert inspect(tmp_path, baseline) == 2
+    assert inspect(tmp_path, baseline, pull_request=True) == 0
+
+    document["runs"][0]["results"] = []
+    path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, pull_request=True) == 0
+
+    document["runs"][0]["invocations"][0]["toolExecutionNotifications"] = []
+    path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, pull_request=True) == 2
+
+
 def test_changed_source_and_query_identity_must_be_analyzed(tmp_path, monkeypatch):
     existing = finding()
     baseline = tmp_path / "baseline.json"

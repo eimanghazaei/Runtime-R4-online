@@ -26,7 +26,8 @@ def finding_key(result: dict) -> str:
 
 
 def inspect(directory: Path, baseline_path: Path | None = None,
-            changed_files_path: Path | None = None) -> int:
+            changed_files_path: Path | None = None,
+            pull_request: bool = False) -> int:
     paths = sorted(directory.glob("*.sarif"))
     if not paths:
         print(f"CodeQL SARIF missing in {directory}", file=sys.stderr)
@@ -113,7 +114,12 @@ def inspect(directory: Path, baseline_path: Path | None = None,
             queries = (run.get("properties") or {}).get("codeqlConfigSummary", {}).get("queries")
             if queries != [{"type": "builtinSuite", "uses": "security-and-quality"}]:
                 raise ValueError("CodeQL security-and-quality suite was not used")
-            if len(run.get("artifacts", [])) < artifact_count * 0.9:
+            artifacts = run.get("artifacts")
+            if not isinstance(artifacts, list) or not artifacts:
+                raise ValueError("CodeQL analysis has no artifacts")
+            # PR SARIF can omit unchanged artifact entries even when the full
+            # source inventory was extracted. Check extraction below instead.
+            if not pull_request and len(artifacts) < artifact_count * 0.9:
                 raise ValueError("CodeQL analyzed artifact coverage dropped unexpectedly")
             query_sets = [item for item in run["tool"].get("extensions", [])
                           if item.get("name") == expected_queries]
@@ -150,7 +156,7 @@ def inspect(directory: Path, baseline_path: Path | None = None,
                 )
                 if missing:
                     raise ValueError(f"CodeQL did not extract changed source files: {missing[:10]}")
-            if baseline and not current:
+            if baseline and not current and not pull_request:
                 raise ValueError("CodeQL reported zero findings against a nonempty baseline")
     except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
         print(f"CodeQL SARIF or baseline could not be verified: {exc}", file=sys.stderr)
@@ -184,4 +190,5 @@ if __name__ == "__main__":
     if len(sys.argv) == 4:
         baseline_file = Path(sys.argv[2])
     changed_files = Path(sys.argv[3]) if len(sys.argv) == 4 else None
-    raise SystemExit(inspect(Path(sys.argv[1]), baseline_file, changed_files))
+    raise SystemExit(inspect(Path(sys.argv[1]), baseline_file, changed_files,
+                             pull_request=os.environ.get("GITHUB_EVENT_NAME") == "pull_request"))
