@@ -68,7 +68,7 @@ _UPDATE_DOWNGRADE_GUARD_FLOORS = {
     # `youtab update` reinstalls exact pins from pyproject/lazy_deps. These
     # reviewed CVE pins must not slide back to stale versions that downgrade
     # already-patched user environments.
-    "cryptography": (48, 0, 1),
+    "cryptography": (50, 0, 0),
     "starlette": (1, 3, 1),
     "python-multipart": (0, 0, 32),
 }
@@ -232,6 +232,18 @@ def _lazy_deps_pinned_specs():
                 specs.append(sub.value)
     assert specs, "could not extract specs from LAZY_DEPS — the AST parser drifted"
     return specs
+
+
+def test_pyproject_and_lazy_deps_pins_agree():
+    """An update cannot reinstall a different exact pin through a lazy feature."""
+    eager = _pins_from_specs(_pyproject_pinned_specs())
+    lazy = _pins_from_specs(_lazy_deps_pinned_specs())
+    conflicts = {
+        package: (sorted(eager[package]), sorted(lazy[package]))
+        for package in sorted(eager.keys() & lazy.keys())
+        if eager[package] != lazy[package]
+    }
+    assert not conflicts, f"eager and lazy dependency pins diverge: {conflicts}"
 
 
 def test_pyproject_pins_are_internally_consistent():

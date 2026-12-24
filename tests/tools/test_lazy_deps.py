@@ -253,7 +253,7 @@ class TestRefreshActiveFeatures:
         installed = {
             "discord.py": "2.7.1",
             "brotlicffi": "1.2.1.0",
-            "aiohttp": "3.14.1",
+            "aiohttp": "3.14.4",
         }
 
         def installed_version(package):
