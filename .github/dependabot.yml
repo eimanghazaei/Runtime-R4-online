@@ -14,8 +14,9 @@
 # the new SHA and release notes; we review and merge like any other PR.
 #
 # Security-update PRs for source dependencies are enabled separately via the
-# repo's Dependabot security updates setting. The uv entry below only groups
-# those CVE fixes; open-pull-requests-limit: 0 disables scheduled version PRs.
+# repo's Dependabot security updates setting. The uv and npm entries below
+# only group those CVE fixes; open-pull-requests-limit: 0 disables scheduled
+# version PRs.
 # Grouped fixes still require review of the entire resolved lockfile and the
 # eager/lazy pin contract before merging.
 
@@ -47,6 +48,16 @@ updates:
     open-pull-requests-limit: 0
     groups:
       python-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      node-security:
         applies-to: security-updates
         patterns:
           - "*"
