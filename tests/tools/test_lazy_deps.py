@@ -259,9 +259,7 @@ class TestRefreshActiveFeatures:
         def installed_version(package):
             return installed[package]
 
-        import importlib.metadata
-
-        monkeypatch.setattr(importlib.metadata, "version", installed_version)
+        monkeypatch.setattr("importlib.metadata.version", installed_version)
         monkeypatch.setattr(ld, "active_features", lambda: ["platform.discord"])
         monkeypatch.setattr(
             ld,
