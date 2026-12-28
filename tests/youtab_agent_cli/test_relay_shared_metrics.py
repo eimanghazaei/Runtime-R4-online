@@ -318,6 +318,29 @@ def test_concurrent_package_builders_commit_one_delta(tmp_path):
 
 
 
+def test_model_call_waits_for_a_short_concurrent_write(tmp_path):
+    database_path = tmp_path / "metrics.sqlite3"
+    outbox_directory = tmp_path / "outbox"
+    store = SharedMetricsStore(database_path, outbox_directory)
+
+    with sqlite3.connect(database_path) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        started = threading.Event()
+
+        def record() -> None:
+            started.set()
+            store.record_model_call(_dimensions(), "test-version")
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(record)
+            assert started.wait(timeout=2)
+            time.sleep(0.5)  # Longer than the former 250 ms busy timeout.
+            writer.commit()
+            future.result(timeout=5)
+
+    assert store.counter_snapshot()[0]["value"] == 1
+
+
 def test_cross_process_model_call_updates_are_transactional(tmp_path):
     database_path = tmp_path / "metrics.sqlite3"
     outbox_directory = tmp_path / "outbox"
