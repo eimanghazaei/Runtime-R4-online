@@ -62,7 +62,8 @@ upstream names are forbidden everywhere else by the branding gate.
 
 ## Local development
 
-Python 3.11–3.13 and Node.js 20+ are supported.
+Use Python 3.11–3.13 and Node.js 22.20 or later on the 22.x line, or Node.js
+24.12 or later. The JavaScript workspaces and desktop build share this requirement.
 
 ```bash
 python -m venv .venv

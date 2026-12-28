@@ -8,6 +8,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
+import { electronBuilderArgs } from "./electron-version.mjs"
 
 const require = createRequire(import.meta.url)
 
@@ -37,10 +38,10 @@ function electronBuilderCli() {
 }
 
 const dist = electronDistDir()
-const args = []
-if (dist && fs.existsSync(distBinary(dist))) {
-  args.push(`-c.electronDist=${dist}`)
-} else {
+const localDist = dist && fs.existsSync(distBinary(dist)) ? dist : null
+const version = localDist ? fs.readFileSync(path.join(localDist, "version"), "utf8") : null
+const args = electronBuilderArgs(require("../package.json"), localDist, version)
+if (!localDist) {
   console.warn(
     "[run-electron-builder] no local electron dist; electron-builder will fetch " +
       "via @electron/get (electronVersion + ELECTRON_MIRROR)."
