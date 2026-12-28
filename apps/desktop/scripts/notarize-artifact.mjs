@@ -1,46 +1,5 @@
-import { existsSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { execFile } from 'node:child_process'
-
-function run(command, args) {
-  return new Promise((resolve, reject) => {
-    execFile(command, args, (error, stdout, stderr) => {
-      if (error) {
-        // Intentionally omit args from the rejection message: callers pass
-        // notarization credentials (key id, issuer, key file path) here, and
-        // surfacing them in error output would land in CI logs.
-        reject(new Error(`${command} failed: ${stderr?.trim() || stdout?.trim() || error.message}`))
-        return
-      }
-      resolve()
-    })
-  })
-}
-
-function inlineKeyLooksValid(value) {
-  return value.includes('BEGIN PRIVATE KEY') && value.includes('END PRIVATE KEY')
-}
-
-function resolveApiKeyPath(rawValue) {
-  const value = String(rawValue || '').trim()
-  if (!value) return { keyPath: '', cleanup: () => {} }
-
-  if (existsSync(value)) {
-    return { keyPath: value, cleanup: () => {} }
-  }
-
-  if (!inlineKeyLooksValid(value)) {
-    throw new Error('APPLE_API_KEY must be a file path or inline .p8 key content')
-  }
-
-  const tempPath = join(tmpdir(), `youtab-notary-${Date.now()}-${process.pid}.p8`)
-  writeFileSync(tempPath, value, 'utf8')
-  return {
-    keyPath: tempPath,
-    cleanup: () => rmSync(tempPath, { force: true })
-  }
-}
+import { existsSync } from 'node:fs'
+import { run, withNotaryKey } from './notary-key.mjs'
 
 async function main() {
   const artifactPath = process.argv[2]
@@ -62,13 +21,10 @@ async function main() {
     throw new Error('APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER are required')
   }
 
-  const { keyPath, cleanup } = resolveApiKeyPath(rawApiKey)
-  try {
-    await run('xcrun', ['notarytool', 'submit', artifactPath, '--key', keyPath, '--key-id', keyId, '--issuer', issuer, '--wait'])
-    await run('xcrun', ['stapler', 'staple', '-v', artifactPath])
-  } finally {
-    cleanup()
-  }
+  await withNotaryKey(rawApiKey, keyPath =>
+    run('xcrun', ['notarytool', 'submit', artifactPath, '--key', keyPath, '--key-id', keyId, '--issuer', issuer, '--wait'])
+  )
+  await run('xcrun', ['stapler', 'staple', '-v', artifactPath])
 }
 
 main().catch(() => {
