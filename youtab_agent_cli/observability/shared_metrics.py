@@ -25,7 +25,10 @@ from .shared_metrics_contract import (
 
 _PACKAGE_SCHEMA_VERSION = "youtab.shared_metrics.v1"
 _STORE_SCHEMA_VERSION = "1"
-_BUSY_TIMEOUT_MS = 250
+# Model-call counters can race with another process's write transaction.
+# Use the same bounded wait as schema setup so a short writer burst does not
+# lose a metric or fail the caller.
+_BUSY_TIMEOUT_MS = 5_000
 _SCHEMA_BUSY_TIMEOUT_MS = 5_000
 _LOCAL_HISTORY_RETENTION_DAYS = 30
 
