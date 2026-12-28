@@ -40,7 +40,9 @@ def write_baseline(path, findings):
     total = sum(count for _, count in findings)
     path.write_text(json.dumps({
         "schema": 1,
-        "source_run": "https://example.test/run/1",
+        "source_repository": "eimanghazaei/Runtime-R4-online",
+        "source_run": "https://github.com/eimanghazaei/Runtime-R4-online/actions/runs/1",
+        "source_head": "a" * 40,
         "open_total": total,
         "open_security": 0,
         "open_quality": total,
@@ -86,6 +88,18 @@ def test_existing_finding_passes_with_open_debt_report(tmp_path, capsys):
     write_baseline(baseline, [(existing, 1)])
     assert inspect(tmp_path, baseline) == 0
     assert "1 open, 0 new" in capsys.readouterr().out
+
+
+def test_baseline_must_come_from_the_analyzed_repository(tmp_path, monkeypatch):
+    baseline = tmp_path / "baseline.json"
+    write_baseline(baseline, [(finding(), 1)])
+    (tmp_path / "python.sarif").write_text(json.dumps(sarif([finding()])))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "other/project")
+    assert inspect(tmp_path, baseline) == 2
+    data = json.loads(baseline.read_text())
+    data["source_repository"] = "other/project"
+    baseline.write_text(json.dumps(data))
+    assert inspect(tmp_path, baseline) == 2
 
 
 def test_new_path_or_extra_occurrence_fails_against_baseline(tmp_path):
@@ -240,7 +254,16 @@ def test_reviewed_pr_quality_applies_only_to_unchanged_files(tmp_path, monkeypat
 
     assert inspect(tmp_path, baseline, changed, pull_request=True) == 1
     assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 2
+    write_baseline(baseline, [(quality_finding, 1)])
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
                    reviewed_pr_quality_path=reviewed) == 0
+    run["results"].append(quality_finding)
+    sarif_path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 1
+    run["results"].pop()
+    sarif_path.write_text(json.dumps(document))
     assert inspect(tmp_path, baseline, changed, reviewed_pr_quality_path=reviewed) == 2
 
     changed.write_bytes(b"app.py\0")
