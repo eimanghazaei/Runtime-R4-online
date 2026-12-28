@@ -19,8 +19,8 @@
  *
  * 1. the Electron dependency is an *exact* version (Electron Builder needs the
  *    installed binary to match ``electronVersion`` / ``electronDist``), and
- * 2. the dependency, ``build.electronVersion``, and the resolved lockfile entry
- *    all agree — so ``npm ci`` installs exactly what the build packages.
+ * 2. the builder gets its version from that dependency, including when it
+ *    downloads Electron instead of reusing the installed distribution.
  */
 
 import assert from 'node:assert/strict'
@@ -28,6 +28,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { test } from 'vitest'
+
+import { electronBuilderArgs } from '../scripts/electron-version.mjs'
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
 const DESKTOP_PKG = path.join(REPO_ROOT, 'apps', 'desktop', 'package.json')
@@ -67,18 +69,22 @@ test('electron dependency is exactly pinned', () => {
   )
 })
 
-test('electron dependency matches build.electronVersion', () => {
+test('packaging uses the dependency for both downloads and local builds', () => {
   const pkg = desktopPkg()
   const spec = electronSpec(pkg)
-  const build = (pkg.build ?? {}) as Record<string, unknown>
-  const builderVersion = build.electronVersion as string | undefined
-  assert.ok(builderVersion, 'build.electronVersion is missing')
-  assert.equal(
-    spec,
-    builderVersion,
-    `electron dependency ("${spec}") must equal build.electronVersion ` +
-      `("${builderVersion}"); otherwise electron-builder packages a different ` +
-      'version than npm installs into electronDist.'
+  assert.deepEqual(electronBuilderArgs(pkg, null, null), [`-c.electronVersion=${spec}`])
+  assert.deepEqual(electronBuilderArgs(pkg, 'local dist', `v${spec}\n`), [
+    `-c.electronVersion=${spec}`,
+    '-c.electronDist=local dist'
+  ])
+})
+
+test('a dependency update cannot package a stale Electron distribution', () => {
+  const updated = { devDependencies: { electron: '42.11.16' } }
+  assert.throws(() => electronBuilderArgs(updated, 'dist', '40.10.2'), /Run npm ci/)
+  assert.throws(
+    () => electronBuilderArgs({ ...updated, build: { electronVersion: '40.10.2' } }, null, null),
+    /Remove build.electronVersion/
   )
 })
 

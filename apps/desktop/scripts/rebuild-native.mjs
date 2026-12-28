@@ -3,13 +3,14 @@ import { rebuild } from '@electron/rebuild'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './utils.mjs'
+import { electronVersion } from './electron-version.mjs'
 import packageJson from '../package.json' with { type: 'json' }
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 export async function rebuildNodePty({ arch = process.arch } = {}) {
   await rebuild({
     buildPath: projectRoot, // where node_modules lives
-    electronVersion: packageJson.devDependencies.electron.replace('^', ''),
+    electronVersion: electronVersion(packageJson),
     arch,
     onlyModules: ['node-pty'],
     force: true

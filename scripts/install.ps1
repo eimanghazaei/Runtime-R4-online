@@ -1082,21 +1082,16 @@ function Set-GitBashEnvVar {
     Write-Info "If needed, set YOUTAB_AGENT_GIT_BASH_PATH manually to your bash.exe path."
 }
 
-# The desktop build runs Vite ^8, which refuses to start on Node outside
-# `^20.19 || >=22.12` -- older Node lacks node:util.styleText, so `vite build`
-# crashes with a SyntaxError that surfaces only as the opaque "Build desktop
-# app ... exit code 1" install failure. Returns $true when a `node --version`
-# string clears that floor.
+# Match the root and desktop engines, including native build dependencies.
 function Test-NodeVersionOk {
     param([string]$Version)
+    if ($Version -cnotmatch '^v?\d+\.\d+\.\d+$') { return $false }
     try {
-        $v = [version]($Version -replace '^v', '' -replace '-.*$', '')
+        $v = [version]($Version -replace '^v', '')
     } catch {
         return $false
     }
-    if ($v.Major -eq 20 -and $v.Minor -ge 19) { return $true }
-    if ($v.Major -ge 22 -and ($v.Major -gt 22 -or $v.Minor -ge 12)) { return $true }
-    return $false
+    return ($v.Major -eq 22 -and $v.Minor -ge 20) -or ($v -ge [version]'24.12.0')
 }
 
 function Test-Node {
@@ -1110,7 +1105,7 @@ function Test-Node {
             $script:HasNode = $true
             return $true
         }
-        Write-Warn "Node.js $version is too old for the desktop build (need ^20.19 or >=22.12)"
+        Write-Warn "Node.js $version is unsupported for the desktop build (need ^22.20 or >=24.12)"
     }
 
     # Prefer a Youtab-managed Node from a previous run over a too-old system one.
@@ -3080,7 +3075,7 @@ function Install-Desktop {
 
     # Always re-resolve Node here. Stages run in separate PowerShell processes,
     # so $script:HasNode from Stage-Node isn't visible; more importantly Test-Node
-    # enforces the build floor (^20.19 || >=22.12) and prepends the Youtab-managed
+    # enforces the build floor and prepends the Youtab-managed
     # Node to PATH, so the build never runs on a too-old system Node -- the cause
     # of the opaque "Build desktop app ... exit code 1" failure (Vite crashes on
     # old Node).

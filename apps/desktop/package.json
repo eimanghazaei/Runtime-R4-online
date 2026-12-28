@@ -8,7 +8,7 @@
   "type": "module",
   "main": "dist/electron-main.mjs",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.20.0 || >=24.12.0"
   },
   "scripts": {
     "clean": "npm run clean:e2e && npm run clean:renderer && npm run clean:electron",
@@ -170,7 +170,6 @@
     "wait-on": "^9.0.5"
   },
   "build": {
-    "electronVersion": "42.11.16",
     "appId": "com.youtab.youtab-agent-runtime",
     "productName": "Youtab",
     "executableName": "Youtab",
