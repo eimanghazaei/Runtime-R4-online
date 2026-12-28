@@ -1,7 +1,7 @@
 """Fail closed on new CodeQL findings against an explicit repository baseline.
 
-Code Scanning uploads are unavailable for this repository. The baseline records
-open debt, not an assertion that the repository has no findings.
+The baseline measures regression against open debt. GitHub Code Scanning
+continues to receive the original alerts.
 """
 
 from __future__ import annotations
@@ -23,6 +23,19 @@ def finding_key(result: dict) -> str:
     if not all(isinstance(value, str) and value for value in (rule, uri, line_hash, column)):
         raise ValueError("incomplete finding identity")
     return json.dumps([rule, uri, line_hash, column], separators=(",", ":"))
+
+
+def valid_provenance(document: dict) -> bool:
+    repository = document.get("source_repository")
+    source = document.get("source_run")
+    head = document.get("source_head")
+    expected = os.environ.get("GITHUB_REPOSITORY")
+    prefix = f"https://github.com/{repository}/actions/runs/"
+    return bool(
+        isinstance(repository, str) and repository and (not expected or repository == expected)
+        and isinstance(source, str) and source.startswith(prefix) and source[len(prefix):].isdigit()
+        and isinstance(head, str) and len(head) == 40 and all(c in "0123456789abcdef" for c in head)
+    )
 
 
 def inspect(directory: Path, baseline_path: Path | None = None,
@@ -72,8 +85,8 @@ def inspect(directory: Path, baseline_path: Path | None = None,
             document = json.loads(baseline_path.read_text(encoding="utf-8"))
             if document.get("schema") != 1 or not isinstance(document.get("findings"), dict):
                 raise ValueError(f"{baseline_path}: invalid baseline schema")
-            if not isinstance(document.get("source_run"), str) or not document["source_run"]:
-                raise ValueError(f"{baseline_path}: missing provenance")
+            if not valid_provenance(document):
+                raise ValueError(f"{baseline_path}: invalid repository or source run provenance")
             if any(type(count) is not int or count < 1 for count in document["findings"].values()):
                 raise ValueError(f"{baseline_path}: invalid finding count")
             baseline = Counter(document["findings"])
@@ -166,19 +179,10 @@ def inspect(directory: Path, baseline_path: Path | None = None,
                 if not pull_request or incremental_mode != "diff-informed" or changed_files_path is None:
                     raise ValueError("reviewed PR quality findings require diff-informed PR analysis")
                 reviewed = json.loads(reviewed_pr_quality_path.read_text(encoding="utf-8"))
-                source_repo = reviewed.get("source_repository")
-                source_run = reviewed.get("source_run")
-                source_head = reviewed.get("source_head")
                 if (reviewed.get("schema") != 1 or reviewed.get("language") != language or
                         reviewed.get("analysis_mode") != "diff-informed" or
-                        not isinstance(source_repo, str) or not source_repo or
-                        (os.environ.get("GITHUB_REPOSITORY") and
-                         source_repo != os.environ["GITHUB_REPOSITORY"]) or
-                        not isinstance(source_run, str) or not
-                        source_run.startswith(f"https://github.com/{source_repo}/actions/runs/") or
-                        not source_run.rsplit("/", 1)[-1].isdigit() or
-                        not isinstance(source_head, str) or len(source_head) != 40 or
-                        any(c not in "0123456789abcdef" for c in source_head) or
+                        not valid_provenance(reviewed) or
+                        reviewed["source_repository"] != document["source_repository"] or
                         reviewed.get("codeql_version") != run["tool"]["driver"].get("semanticVersion") or
                         reviewed.get("open_security") != 0 or
                         not isinstance(reviewed.get("findings"), dict)):
@@ -193,9 +197,10 @@ def inspect(directory: Path, baseline_path: Path | None = None,
                     tags = set(rules[rule_id].get("properties", {}).get("tags", []))
                     if ("security" in tags or not tags.intersection(
                             {"quality", "reliability", "maintainability", "correctness"}) or
-                            path in changed or not Path(path).is_file() or key in baseline):
+                            path in changed or not Path(path).is_file() or quality[key] > baseline[key]):
                         raise ValueError(f"reviewed PR quality finding is not eligible: {rule_id} {path}")
-                baseline.update(quality)
+                # The first full scan already contains these fingerprints.
+                # Adding them again would allow a duplicate occurrence.
                 reviewed_quality_count = sum(quality.values())
             if baseline and not current and not pull_request:
                 raise ValueError("CodeQL reported zero findings against a nonempty baseline")
@@ -214,7 +219,7 @@ def inspect(directory: Path, baseline_path: Path | None = None,
         f"{baseline_path if baseline_path else 'empty baseline'}"
     )
     if reviewed_quality_count:
-        summary += f" (plus {reviewed_quality_count} reviewed PR-only quality findings)"
+        summary += f" (includes {reviewed_quality_count} reviewed PR quality findings)"
     print(summary)
     if sum(new.values()) > 100:
         print(f"... {sum(new.values()) - 100} more new findings", file=sys.stderr)
