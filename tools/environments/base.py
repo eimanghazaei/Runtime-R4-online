@@ -827,7 +827,7 @@ class BaseEnvironment(ABC):
                     if tail:
                         output.append(tail)
                 except Exception:
-                    pass
+                    logger.debug("Could not flush the subprocess output decoder", exc_info=True)
 
         def _drain():
             # Resolve a real OS file descriptor up front.  Real subprocesses and
@@ -895,10 +895,9 @@ class BaseEnvironment(ABC):
                     if tail:
                         output.append(tail)
                 except Exception:
-                    pass
+                    logger.debug("Could not flush the subprocess output decoder", exc_info=True)
 
         drain_thread = threading.Thread(target=_drain, daemon=True)
-        drain_thread.start()
         deadline = time.monotonic() + timeout
         _now = time.monotonic()
         _activity_state = {
@@ -925,7 +924,10 @@ class BaseEnvironment(ABC):
                 is_interrupted(),
             )
 
+        # Thread.start waits for the reader to initialize and can itself
+        # receive KeyboardInterrupt after the child has already been spawned.
         try:
+            drain_thread.start()
             _poll_sleep = 0.005
             while proc.poll() is None:
                 _iter_count += 1
@@ -1007,7 +1009,8 @@ class BaseEnvironment(ABC):
                 )
             try:
                 self._kill_process(proc)
-                drain_thread.join(timeout=2)
+                if drain_thread.is_alive():
+                    drain_thread.join(timeout=2)
             except Exception:
                 pass  # cleanup is best-effort
             raise
