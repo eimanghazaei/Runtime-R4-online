@@ -895,7 +895,7 @@ class BaseEnvironment(ABC):
                     if tail:
                         output.append(tail)
                 except Exception:
-                    pass
+                    logger.debug("Could not flush the subprocess output decoder", exc_info=True)
 
         drain_thread = threading.Thread(target=_drain, daemon=True)
         deadline = time.monotonic() + timeout
