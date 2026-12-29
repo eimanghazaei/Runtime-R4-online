@@ -336,7 +336,7 @@ def validate_profile_name(name: str) -> None:
     """
     if name == "default":
         return  # special alias for ~/.youtab-agent-runtime
-    if not _PROFILE_ID_RE.match(name):
+    if not _PROFILE_ID_RE.fullmatch(name):
         raise ValueError(
             f"Invalid profile name {name!r}. Must match "
             f"[a-z0-9][a-z0-9_-]{{0,63}}"
@@ -371,7 +371,10 @@ def get_profile_dir(name: str) -> Path:
     validate_profile_name(canon)
     if canon == "default":
         return _get_default_youtab_home()
-    return _get_profiles_root() / canon
+    leaf = os.path.basename(canon)
+    if leaf != canon or leaf in ("", ".", ".."):
+        raise ValueError("Expected one profile directory name")
+    return _get_profiles_root() / leaf
 
 
 def profile_exists(name: str) -> bool:
@@ -994,6 +997,18 @@ def profiles_to_serve(multiplex: bool) -> List[Tuple[str, Path]]:
     return serve
 
 
+def _creation_path(name: str) -> Path:
+    """Keep new profiles and named clone sources directly under the profile root."""
+    path = get_profile_dir(name)
+    if name == "default":
+        return path
+    root = _get_profiles_root().resolve()
+    resolved = path.resolve()
+    if resolved.parent != root or resolved.name != name or path.is_symlink():
+        raise ValueError("Profile directory must not redirect to another location")
+    return path
+
+
 def _seed_profile_env(path: Path, source: Path | None = None) -> None:
     """Create a private profile file without overwriting a concurrent edit."""
     data = source.read_bytes() if source is not None else (
@@ -1061,7 +1076,7 @@ def create_profile(
             "Cannot create a profile named 'default' — it is the built-in profile (~/.youtab-agent-runtime)."
         )
 
-    profile_dir = get_profile_dir(canon)
+    profile_dir = _creation_path(canon)
     if profile_dir.exists():
         raise FileExistsError(f"Profile '{canon}' already exists at {profile_dir}")
 
@@ -1075,11 +1090,15 @@ def create_profile(
         else:
             clone_from = normalize_profile_name(clone_from)
             validate_profile_name(clone_from)
-            source_dir = get_profile_dir(clone_from)
+            source_dir = _creation_path(clone_from)
         if not source_dir.is_dir():
             raise FileNotFoundError(
                 f"Source profile '{clone_from or 'active'}' does not exist at {source_dir}"
             )
+        source_root = source_dir.resolve()
+        for filename in _CLONE_CONFIG_FILES + _CLONE_SUBDIR_FILES:
+            if not (source_dir / filename).resolve().is_relative_to(source_root):
+                raise ValueError("Profile file resolves outside the clone source")
 
     if clone_all and source_dir:
         # Full copy of source profile (exclude sibling ~/.youtab-agent-runtime/profiles/)

@@ -274,8 +274,13 @@ jobs:
             tests/youtab_agent_cli/test_managed_uv.py \
             tests/youtab_agent_cli/test_profiles.py \
             tests/youtab_agent_cli/test_web_ui_build.py
-          # Exercise real links on the hosted Windows runner. Developer
-          # machines without SeCreateSymbolicLinkPrivilege cannot create them.
+      - name: Native Windows symlink boundaries
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          YOUTAB_AGENT_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: |
+          export YOUTAB_AGENT_PYTHON="$(cygpath -u "$YOUTAB_AGENT_PYTHON")"
           scripts/run_tests.sh -j 4 --file-retries 0 -q \
             tests/tools/test_approval.py \
             tests/tools/test_credential_files.py \

@@ -124,6 +124,23 @@ class TestGetProfileDir:
 class TestCreateProfile:
     """Tests for create_profile()."""
 
+    @pytest.mark.parametrize("redirect", ["source", "destination", "env"])
+    def test_refuses_redirected_clone_paths_before_copy(self, profile_env, monkeypatch, redirect):
+        source = create_profile("source", no_alias=True)
+        destination = get_profile_dir("copy")
+        redirected = {"source": source, "destination": destination, "env": source / ".env"}[redirect]
+        original_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path == redirected:
+                return profile_env / "outside" / path.name
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+        with pytest.raises(ValueError, match="redirect|outside"):
+            create_profile("copy", clone_from="source", no_alias=True)
+        assert not destination.exists()
+
 
     def test_seeds_placeholder_env_file(self, profile_env, assert_private_file):
         """Fresh profiles get their own .env (owner-only) so channel/env
