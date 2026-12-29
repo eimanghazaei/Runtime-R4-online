@@ -261,6 +261,7 @@ jobs:
             tests/tools/test_search_error_guard.py \
             tests/tools/test_skills_hub.py \
             tests/tools/test_tirith_security.py \
+            tests/youtab_agent_cli/test_atomic_json_write.py \
             tests/youtab_agent_cli/test_kanban_boards.py \
             tests/youtab_agent_cli/test_kanban_worker_image_extraction.py \
             tests/youtab_agent_cli/test_managed_uv.py \

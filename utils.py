@@ -7,6 +7,7 @@ import os
 import shutil
 import stat
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Union
 from urllib.parse import urlparse
@@ -112,7 +113,17 @@ def atomic_replace(tmp_path: Union[str, Path], target: Union[str, Path]) -> str:
     real_path = os.path.realpath(target_str) if os.path.islink(target_str) else target_str
     tmp_str = str(tmp_path)
     try:
-        os.replace(tmp_str, real_path)
+        # A concurrent reader or writer may briefly hold the destination
+        # without FILE_SHARE_DELETE on Windows. Keep the rename atomic and
+        # propagate persistent permission failures after a bounded wait.
+        for attempt in range(6):
+            try:
+                os.replace(tmp_str, real_path)
+                break
+            except PermissionError as exc:
+                if attempt == 5 or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(0.005 * 2**attempt)
     except OSError as exc:
         if exc.errno not in (errno.EXDEV, errno.EBUSY):
             raise
