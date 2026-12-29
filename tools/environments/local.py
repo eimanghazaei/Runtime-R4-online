@@ -1469,7 +1469,11 @@ class LocalEnvironment(BaseEnvironment):
 
         _popen_kwargs = {"creationflags": windows_hide_flags()} if _IS_WINDOWS else {}
 
-        proc = subprocess.Popen(
+        if _IS_WINDOWS and os.name == "nt":
+            from tools.environments.windows_job import spawn
+        else:
+            spawn = subprocess.Popen
+        proc = spawn(
             args,
             text=True,
             env=run_env,
@@ -1529,9 +1533,16 @@ class LocalEnvironment(BaseEnvironment):
             if _IS_WINDOWS:
                 import psutil
 
-                # Git Bash may lose an intermediate launcher while taskkill
-                # walks the tree. Keep identities of this live child's existing
-                # descendants so we can also stop any that become detached.
+                job = getattr(proc, "_youtab_job", None)
+                if isinstance(job, int):
+                    from tools.environments.windows_job import terminate
+
+                    if terminate(job):
+                        proc.wait(timeout=2.0)
+                        return
+
+                # Hosts that prohibit nested jobs still get best-effort tree
+                # cleanup using process identities captured before taskkill.
                 if proc.poll() is not None:
                     return
                 try:

@@ -138,7 +138,7 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt(tmp_path, monkey
 
         def track_command(command, **kwargs):
             proc = run_bash(command, **kwargs)
-            if "sleep 30" in command:
+            if "child.pid" in command:
                 proc_holder["proc"] = proc
                 poll = proc.poll
 
@@ -158,7 +158,11 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt(tmp_path, monkey
             # to observe the cleanup, via env.execute(...) — the normal path
             # that goes through _wait_for_process.
             try:
-                result_holder["result"] = env.execute("sleep 30", timeout=60)
+                result_holder["result"] = env.execute(
+                    "python -c 'import os, pathlib, time; "
+                    "pathlib.Path(\"child.pid\").write_text(str(os.getpid())); "
+                    "time.sleep(30)'", timeout=60,
+                )
             except BaseException as e:  # noqa: BLE001 — we want to observe it
                 result_holder["exception"] = type(e).__name__
 
@@ -171,11 +175,14 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt(tmp_path, monkey
         if os.name == "nt":
             wrapper = psutil.Process(target_pid)
             deadline = time.monotonic() + 10
+            marker = tmp_path / "child.pid"
             while True:
-                tree = [wrapper, *wrapper.children(recursive=True)]
-                if any(p.name().lower() == "sleep.exe" for p in tree):
+                if marker.exists() and (pid := marker.read_text()).isdigit():
+                    # By now the intermediate Git Bash process may be gone.
+                    # Check the real child's PID independently of the tree.
+                    tree = [wrapper, psutil.Process(int(pid))]
                     break
-                assert time.monotonic() < deadline, "sleep child did not start"
+                assert time.monotonic() < deadline, "command child did not start"
                 time.sleep(0.02)
         else:
             pgid = os.getpgid(target_pid)
