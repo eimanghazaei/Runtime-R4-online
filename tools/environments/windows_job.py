@@ -1,16 +1,15 @@
 """Own a Windows command tree across short-lived shell launchers."""
 
-import ctypes
 import logging
 import subprocess
 import weakref
-from ctypes import wintypes
+from ctypes import WinDLL, wintypes
 
 import psutil
 
 
 _CREATE_SUSPENDED = 0x00000004
-_kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel = WinDLL("kernel32", use_last_error=True)
 _create = _kernel.CreateJobObjectW
 _create.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
 _create.restype = wintypes.HANDLE

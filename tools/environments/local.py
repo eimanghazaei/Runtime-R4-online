@@ -1519,14 +1519,14 @@ class LocalEnvironment(BaseEnvironment):
                 try:
                     proc.poll()
                 except Exception:
-                    pass
+                    logger.debug("Could not reap wrapper for group %s", pgid, exc_info=True)
                 if not _group_alive(pgid):
                     return True
                 time.sleep(0.05)
             try:
                 proc.poll()
             except Exception:
-                pass
+                logger.debug("Final wrapper poll failed for group %s", pgid, exc_info=True)
             return not _group_alive(pgid)
 
         try:

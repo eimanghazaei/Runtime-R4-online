@@ -827,7 +827,7 @@ class BaseEnvironment(ABC):
                     if tail:
                         output.append(tail)
                 except Exception:
-                    pass
+                    logger.debug("Could not flush the subprocess output decoder", exc_info=True)
 
         def _drain():
             # Resolve a real OS file descriptor up front.  Real subprocesses and
