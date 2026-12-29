@@ -1,6 +1,5 @@
 """Tests for youtab_agent_cli.gateway."""
 
-import argparse
 import os
 import signal
 import subprocess

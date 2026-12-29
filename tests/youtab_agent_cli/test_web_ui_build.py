@@ -246,23 +246,24 @@ class TestBuildWebUIFlock:
         web_dir, dist_dir = _make_web_dir(tmp_path)
         # No dist yet — contender must take the blocking-wait path.
         lock_path = tmp_path / ".web_ui_build.lock"
-        holder = open(lock_path, "a", encoding="utf-8")
-        _lock_web_build(holder, wait=True)
-
         def release_after_building():
             # Simulate the winning process finishing its build.
-            _touch(dist_dir / ".vite" / "manifest.json")
-            _write_web_ui_build_stamp(tmp_path, web_dir)
-            holder.close()  # releases the flock
+            try:
+                _touch(dist_dir / ".vite" / "manifest.json")
+                _write_web_ui_build_stamp(tmp_path, web_dir)
+            finally:
+                holder.close()
 
-        t = threading.Timer(0.2, release_after_building)
-        t.start()
-        try:
-            with patch("youtab_agent_cli.main.shutil.which", return_value="/usr/bin/npm"), \
-                 patch("youtab_agent_cli.main.subprocess.run") as mock_run:
-                result = build(web_dir)
-        finally:
-            t.join()
+        with lock_path.open("a", encoding="utf-8") as holder:
+            _lock_web_build(holder, wait=True)
+            t = threading.Timer(0.2, release_after_building)
+            t.start()
+            try:
+                with patch("youtab_agent_cli.main.shutil.which", return_value="/usr/bin/npm"), \
+                     patch("youtab_agent_cli.main.subprocess.run") as mock_run:
+                    result = build(web_dir)
+            finally:
+                t.join()
 
         assert result is True
         mock_run.assert_not_called()  # fresh after the wait -> no rebuild

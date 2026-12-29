@@ -1,7 +1,6 @@
 """Tests for tools/file_operations.py — deny list, result dataclasses, helpers."""
 
 import os
-import re
 import pytest
 import subprocess
 from pathlib import Path
@@ -256,17 +255,13 @@ class TestShellFileOpsHelpers:
 
 
     def test_escape_shell_arg_rewrites_forward_slash_native_paths(self, monkeypatch, file_ops):
-        import tools.environments.local as local_mod
-
-        monkeypatch.setattr(local_mod, "_IS_WINDOWS", True)
+        monkeypatch.setattr("tools.environments.local._IS_WINDOWS", True)
         assert file_ops._escape_shell_arg(
             "C:/Users/alice/notes.txt"
         ) == "'/c/Users/alice/notes.txt'"
 
     def test_read_file_uses_bash_safe_windows_paths(self, mock_env, monkeypatch):
-        import tools.environments.local as local_mod
-
-        monkeypatch.setattr(local_mod, "_IS_WINDOWS", True)
+        monkeypatch.setattr("tools.environments.local._IS_WINDOWS", True)
         commands = []
 
         def side_effect(command, **kwargs):

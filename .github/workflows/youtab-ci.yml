@@ -256,11 +256,14 @@ jobs:
             tests/tools/test_file_write_safety.py \
             tests/tools/test_file_operations.py \
             tests/tools/test_file_sync.py \
+            tests/tools/test_interrupt.py \
             tests/tools/test_local_background_child_hang.py \
+            tests/tools/test_local_interrupt_cleanup.py \
             tests/tools/test_process_registry.py \
             tests/tools/test_search_error_guard.py \
             tests/tools/test_skills_hub.py \
             tests/tools/test_tirith_security.py \
+            tests/tools/test_zombie_process_cleanup.py \
             tests/youtab_agent_cli/test_atomic_json_write.py \
             tests/youtab_agent_cli/test_kanban_boards.py \
             tests/youtab_agent_cli/test_kanban_worker_image_extraction.py \

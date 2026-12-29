@@ -270,6 +270,16 @@ def test_reviewed_pr_quality_applies_only_to_unchanged_files(tmp_path, monkeypat
     assert inspect(tmp_path, baseline, changed, pull_request=True,
                    reviewed_pr_quality_path=reviewed) == 2
 
+    run["results"].clear()
+    sarif_path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 0
+    run["results"].append(finding())
+    sarif_path.write_text(json.dumps(document))
+    assert inspect(tmp_path, baseline, changed, pull_request=True,
+                   reviewed_pr_quality_path=reviewed) == 1
+    run["results"] = [quality_finding]
+
     changed.write_bytes(b"README.md\0")
     run["tool"]["extensions"][0]["rules"][-1]["properties"]["tags"] = ["security"]
     sarif_path.write_text(json.dumps(document))

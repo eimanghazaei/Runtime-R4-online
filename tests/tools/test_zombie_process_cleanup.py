@@ -57,7 +57,7 @@ class TestZombieReproduction:
                     child.kill()
                     child.wait(timeout=5)
                 except psutil.NoSuchProcess:
-                    pass
+                    continue  # The child exited between the probe and cleanup.
 
     def test_explicit_terminate_reaps_processes(self):
         """Explicitly terminating+waiting on Popen handles works.
