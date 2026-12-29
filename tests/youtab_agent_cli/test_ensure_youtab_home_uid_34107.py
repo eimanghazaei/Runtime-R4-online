@@ -28,6 +28,7 @@ import pytest
 
 class TestResolveYoutabUidGid:
     def test_returns_parsed_values_when_both_set(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
         monkeypatch.setenv("YOUTAB_AGENT_UID", "1000")
         monkeypatch.setenv("YOUTAB_AGENT_GID", "911")
         from youtab_agent_cli.config import _resolve_youtab_uid_gid
@@ -52,6 +53,10 @@ class TestResolveYoutabUidGid:
 
 
 class TestChownToYoutabUid:
+    @pytest.fixture(autouse=True)
+    def posix_owner(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
+
     def test_calls_os_chown_when_both_set(self, tmp_path, monkeypatch):
         monkeypatch.setenv("YOUTAB_AGENT_UID", "1000")
         monkeypatch.setenv("YOUTAB_AGENT_GID", "911")
@@ -60,7 +65,7 @@ class TestChownToYoutabUid:
         d = tmp_path / "subdir"
         d.mkdir()
 
-        with patch.object(cfg.os, "chown") as mock_chown:
+        with patch.object(cfg.os, "chown", create=True) as mock_chown:
             cfg._chown_to_youtab_uid(d)
         mock_chown.assert_called_once_with(d, 1000, 911)
 
@@ -80,7 +85,7 @@ class TestChownToYoutabUid:
         def _raises_eperm(*args, **kwargs):
             raise PermissionError("operation not permitted")
 
-        with patch.object(cfg.os, "chown", side_effect=_raises_eperm):
+        with patch.object(cfg.os, "chown", create=True, side_effect=_raises_eperm):
             # Must not raise — the catch is non-fatal.
             cfg._chown_to_youtab_uid(d)
 
@@ -94,7 +99,7 @@ class TestChownToYoutabUid:
         d = tmp_path / "subdir"
         d.mkdir()
 
-        with patch.object(cfg.os, "chown", side_effect=AttributeError("no chown on this platform")):
+        with patch.object(cfg.os, "chown", create=True, side_effect=AttributeError("no chown on this platform")):
             cfg._chown_to_youtab_uid(d)  # must not raise
 
 

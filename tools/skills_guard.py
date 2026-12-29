@@ -692,7 +692,9 @@ def _content_digest(skill_path: Path) -> str:
     """Canonical SHA-256 over relative paths and exact file bytes."""
     h = hashlib.sha256()
     if skill_path.is_dir():
-        for file_path in sorted(skill_path.rglob("*")):
+        # WindowsPath sorts case-insensitively. Match the exact, case-sensitive
+        # bundle key order on every host, including mixed-case directories.
+        for file_path in sorted(skill_path.rglob("*"), key=lambda p: p.relative_to(skill_path).as_posix()):
             if file_path.is_file():
                 rel = file_path.relative_to(skill_path).as_posix()
                 h.update(rel.encode("utf-8") + b"\x00")

@@ -1218,7 +1218,8 @@ class TestRunCommandSttIdleTimeout:
     def _shell_command(*args):
         import shlex
         if os.name == "nt":
-            return subprocess.list2cmdline(list(args))
+            # cmd.exe treats parentheses in checkout paths as shell syntax.
+            return " ".join(f'"{arg}"' for arg in args)
         return " ".join(shlex.quote(str(arg)) for arg in args)
 
     def test_stderr_progress_extends_beyond_timeout(self, tmp_path):

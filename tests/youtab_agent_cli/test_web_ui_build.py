@@ -142,7 +142,7 @@ class TestBuildWebUISkipsWhenFresh:
 
         install_cp = __import__("subprocess").CompletedProcess([], 0, stdout="", stderr="")
         build_cp = __import__("subprocess").CompletedProcess([], 0, stdout="", stderr="")
-        with patch("youtab_agent_cli.main.shutil.which", return_value="/usr/bin/npm"), \
+        with patch("youtab_agent_cli.main._resolve_node_runtime_npm", return_value="/usr/bin/npm"), \
              patch("youtab_agent_cli.main.subprocess.run", return_value=install_cp) as mock_run, \
              patch("youtab_agent_cli.main._run_with_idle_timeout", return_value=build_cp):
             result = _build_web_ui(web_dir)
@@ -164,7 +164,7 @@ class TestBuildWebUISkipsWhenFresh:
 
         install_cp = __import__("subprocess").CompletedProcess([], 0, stdout="", stderr="")
         build_cp = __import__("subprocess").CompletedProcess([], 0, stdout="", stderr="")
-        with patch("youtab_agent_cli.main.shutil.which", return_value="/usr/bin/npm"), \
+        with patch("youtab_agent_cli.main._resolve_node_runtime_npm", return_value="/usr/bin/npm"), \
              patch("youtab_agent_cli.main.subprocess.run", return_value=install_cp), \
              patch("youtab_agent_cli.main._run_with_idle_timeout", return_value=build_cp) as mock_idle:
             result = _build_web_ui(web_dir)
@@ -239,7 +239,7 @@ class TestBuildWebUIFlock:
         """First-ever build race: the waiter blocks, and once it acquires the
         lock the callee's own staleness check (running under the lock) sees
         the winner's output and skips a duplicate build."""
-        import fcntl
+        from youtab_agent_cli.main import _lock_web_build
         import threading
         from youtab_agent_cli.main import _build_web_ui as build
 
@@ -247,7 +247,7 @@ class TestBuildWebUIFlock:
         # No dist yet — contender must take the blocking-wait path.
         lock_path = tmp_path / ".web_ui_build.lock"
         holder = open(lock_path, "a", encoding="utf-8")
-        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        _lock_web_build(holder, wait=True)
 
         def release_after_building():
             # Simulate the winning process finishing its build.

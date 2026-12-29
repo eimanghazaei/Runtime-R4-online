@@ -3,6 +3,7 @@ from unittest.mock import patch
 from tools.environments.local import LocalEnvironment
 
 
+@patch("tools.environments.local._IS_WINDOWS", False)
 class TestLocalTempDir:
     def test_uses_os_tmpdir_for_session_artifacts(self, monkeypatch):
         monkeypatch.setenv("TMPDIR", "/data/data/com.termux/files/usr/tmp")

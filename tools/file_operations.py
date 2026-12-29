@@ -971,9 +971,26 @@ class ShellFileOperations(FileOperations):
         """
         from tools.environments.local import _bash_safe_path
 
-        arg = _bash_safe_path(arg)
-        # Use single quotes and escape any single quotes in the string
-        return "'" + arg.replace("'", "'\"'\"'") + "'"
+        return self._quote_literal(_bash_safe_path(arg))
+
+    @staticmethod
+    def _quote_literal(arg: str) -> str:
+        """Quote a pattern without treating regex backslashes as path separators."""
+        quoted = arg.replace("'", "'\"'\"'")
+        if os.name == "nt" and "\\\\" in quoted:
+            # The Git for Windows bash launcher collapses consecutive
+            # backslashes in -c arguments. Separate them with empty quotes.
+            quoted = quoted.replace("\\", "\\''")
+        return "'" + quoted + "'"
+
+    def _rg_path(self, path: str) -> str:
+        # Local Git Bash disables argument conversion. Native rg needs a drive
+        # path, while grep and other MSYS utilities consume POSIX paths.
+        from tools.environments.local import LocalEnvironment, _msys_to_windows_path
+
+        if os.name == "nt" and isinstance(self.env, LocalEnvironment):
+            return self._quote_literal(_msys_to_windows_path(path))
+        return self._escape_shell_arg(path)
 
     def _atomic_write(self, path: str, content: str) -> "ExecuteResult":
         """Write ``content`` to ``path`` atomically via temp-file + rename.
@@ -2182,11 +2199,12 @@ class ShellFileOperations(FileOperations):
         # file under the hidden path. Apply descendant filtering after command
         # execution so only the explicit root ancestry is bypassed.
         if has_hidden_path_ancestor:
-            normalized_root = search_root.resolve()
+            from tools.environments.local import _msys_to_windows_path
+            normalized_root = Path(_msys_to_windows_path(path)).resolve()
             filtered_files = []
             for file_path in files:
                 try:
-                    rel_parts = Path(file_path).resolve().relative_to(normalized_root).parts
+                    rel_parts = Path(_msys_to_windows_path(file_path)).resolve().relative_to(normalized_root).parts
                 except ValueError:
                     rel_parts = Path(file_path).parts
                 if any(part not in {".", ".."} and part.startswith(".") for part in rel_parts):
@@ -2221,7 +2239,7 @@ class ShellFileOperations(FileOperations):
         # Try mtime-sorted first (rg 13+); fall back to unsorted if not supported.
         cmd_sorted = (
             f"rg --files --sortr=modified -g {self._escape_shell_arg(glob_pattern)} "
-            f"{self._escape_shell_arg(path)} 2>/dev/null "
+            f"{self._rg_path(path)} 2>/dev/null "
             f"| head -n {fetch_limit}"
         )
         result = self._exec(cmd_sorted, timeout=60)
@@ -2232,7 +2250,7 @@ class ShellFileOperations(FileOperations):
             # --sortr may have failed on older rg; retry without it.
             cmd_plain = (
                 f"rg --files -g {self._escape_shell_arg(glob_pattern)} "
-                f"{self._escape_shell_arg(path)} 2>/dev/null "
+                f"{self._rg_path(path)} 2>/dev/null "
                 f"| head -n {fetch_limit}"
             )
             result = self._exec(cmd_plain, timeout=60)
@@ -2287,8 +2305,8 @@ class ShellFileOperations(FileOperations):
             cmd_parts.append("-c")  # Count per file
         
         # Add pattern and path
-        cmd_parts.append(self._escape_shell_arg(pattern))
-        cmd_parts.append(self._escape_shell_arg(path))
+        cmd_parts.append(self._quote_literal(pattern))
+        cmd_parts.append(self._rg_path(path))
         
         # Fetch extra rows so we can report the true total before slicing.
         # For context mode, rg emits separator lines ("--") between groups,
@@ -2417,7 +2435,7 @@ class ShellFileOperations(FileOperations):
             cmd_parts.append("-c")
         
         # Add pattern and path
-        cmd_parts.append(self._escape_shell_arg(pattern))
+        cmd_parts.append(self._quote_literal(pattern))
         cmd_parts.append(self._escape_shell_arg(path))
         
         # Fetch generously so we can compute total before slicing

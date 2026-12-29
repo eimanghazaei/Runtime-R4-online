@@ -10,7 +10,7 @@ of the backgrounded service (indefinitely for a uvicorn server).
 The fix switches ``_drain()`` to select()-based non-blocking reads and
 stops draining shortly after bash exits even if the pipe hasn't EOF'd.
 """
-import subprocess
+import shlex
 import time
 
 import pytest
@@ -18,8 +18,16 @@ import pytest
 from tools.environments.local import LocalEnvironment
 
 
-def _pkill(pattern: str) -> None:
-    subprocess.run(f"pkill -9 -f {pattern!r} 2>/dev/null", shell=True)
+def _child(stop):
+    # Let only this test's child exit, even on hosts without pkill.
+    code = (
+        "import pathlib, sys, time\n"
+        "stop = pathlib.Path(sys.argv[1])\n"
+        "for _ in range(600):\n"
+        "    if stop.exists(): break\n"
+        "    time.sleep(.1)"
+    )
+    return shlex.join(["python3", "-c", code, stop.as_posix()])
 
 
 @pytest.fixture
@@ -34,10 +42,11 @@ def local_env():
 class TestBackgroundChildDoesNotHang:
     """Regression guard for issue #8340."""
 
-    def test_plain_background_returns_promptly(self, local_env):
+    def test_plain_background_returns_promptly(self, local_env, tmp_path):
         """``cmd &`` with no output redirection must not hang on pipe inherit."""
         marker = "youtab_8340_plain_bg"
-        cmd = f'python3 -c "import time; time.sleep(60)" & echo {marker}'
+        stop = tmp_path / "stop"
+        cmd = f"{_child(stop)} & echo {marker}"
         try:
             t0 = time.monotonic()
             result = local_env.execute(cmd, timeout=15)
@@ -50,12 +59,13 @@ class TestBackgroundChildDoesNotHang:
             assert result["returncode"] == 0
             assert marker in result["output"]
         finally:
-            _pkill("time.sleep(60)")
+            stop.touch()
 
-    def test_setsid_disown_pattern_returns_promptly(self, local_env):
+    def test_setsid_disown_pattern_returns_promptly(self, local_env, tmp_path):
         """The exact pattern from the issue: setsid ... & disown."""
+        stop = tmp_path / "stop"
         cmd = (
-            'setsid python3 -c "import time; time.sleep(60)" '
+            f"setsid {_child(stop)} "
             '> /dev/null 2>&1 < /dev/null & disown; echo started'
         )
         try:
@@ -67,7 +77,7 @@ class TestBackgroundChildDoesNotHang:
             assert result["returncode"] == 0
             assert "started" in result["output"]
         finally:
-            _pkill("time.sleep(60)")
+            stop.touch()
 
 
     def test_default_capture_is_full_fidelity_for_internal_consumers(

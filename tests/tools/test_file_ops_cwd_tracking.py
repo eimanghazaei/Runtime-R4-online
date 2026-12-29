@@ -19,6 +19,7 @@ from __future__ import annotations
 
 
 from tools.file_operations import ShellFileOperations
+from tools.environments.local import _find_bash
 
 
 class _FakeEnv:
@@ -46,7 +47,7 @@ class _FakeEnv:
         # Actually run the command — handle stdin via subprocess
         stdin_data = kwargs.get("stdin_data")
         proc = subprocess.run(
-            ["bash", "-c", command],
+            [_find_bash(), "-c", command],
             cwd=cwd or self.cwd,
             input=stdin_data,
             capture_output=True,
@@ -96,7 +97,7 @@ class TestShellFileOpsCwdTracking:
         class _NoCwdEnv:
             def execute(self, command, cwd=None, **kwargs):
                 import subprocess
-                proc = subprocess.run(["bash", "-c", command], cwd=cwd,
+                proc = subprocess.run([_find_bash(), "-c", command], cwd=cwd,
                                       capture_output=True, text=True)
                 return {"output": proc.stdout, "returncode": proc.returncode}
 

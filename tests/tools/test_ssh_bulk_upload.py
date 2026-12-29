@@ -148,7 +148,13 @@ class TestSSHBulkUpload:
                 staging_dir = cmd[c_idx + 1]
                 assert not os.path.exists(os.path.join(staging_dir, "home"))
                 expected = os.path.join(staging_dir, "cache/nested.txt")
-                assert os.path.islink(expected)
+                # Windows can stage a copy when symlink creation is denied.
+                if os.name == "nt" and not os.path.islink(expected):
+                    with open(expected, "rb") as staged:
+                        assert staged.read() == f1.read_bytes()
+                else:
+                    assert os.path.samefile(expected, f1)
+                    assert os.path.islink(expected)
 
             mock = MagicMock()
             mock.stdout = MagicMock()

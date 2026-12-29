@@ -85,14 +85,17 @@ class TestManagedUvPath:
 # resolve_uv
 # ---------------------------------------------------------------------------
 
+_UV_NAME = "uv.exe" if os.name == "nt" else "uv"
+
+
 class TestResolveUv:
 
     def test_existing_executable(self, tmp_path):
-        _make_executable(tmp_path / "bin" / "uv")
+        _make_executable(tmp_path / "bin" / _UV_NAME)
         with patch("youtab_agent_cli.managed_uv.get_youtab_home", return_value=tmp_path):
             from youtab_agent_cli.managed_uv import resolve_uv
             result = resolve_uv()
-            assert result == str(tmp_path / "bin" / "uv")
+            assert result == str(tmp_path / "bin" / _UV_NAME)
 
     def test_non_executable_file_returns_none(self, tmp_path):
         uv = tmp_path / "bin" / "uv"
@@ -110,6 +113,15 @@ class TestResolveUv:
 # ---------------------------------------------------------------------------
 
 class TestEnsureUv:
+    @pytest.fixture(autouse=True)
+    def fake_version_probe(self, monkeypatch):
+        # A shell script named uv.exe cannot be executed by Windows.
+        def version_probe(argv, **kwargs):
+            assert Path(argv[0]).name == _UV_NAME
+            assert argv[1:] == ["--version"]
+            return SimpleNamespace(stdout="uv 0.1.2\n", returncode=0)
+
+        monkeypatch.setattr("youtab_agent_cli.managed_uv.subprocess.run", version_probe)
 
     def test_installs_if_missing(self, tmp_path):
         with patch("youtab_agent_cli.managed_uv.get_youtab_home", return_value=tmp_path), \
@@ -122,7 +134,7 @@ class TestEnsureUv:
 
             from youtab_agent_cli.managed_uv import ensure_uv
             path = ensure_uv()
-            assert path == str(tmp_path / "bin" / "uv")
+            assert path == str(tmp_path / "bin" / _UV_NAME)
             mock_install.assert_called_once()
 
     def test_install_reports_runtime_repair_to_observer(self, tmp_path):
@@ -153,7 +165,7 @@ class TestEnsureUv:
         ):
             path = ensure_uv(repair_observer=observed.append)
 
-        assert path == str(tmp_path / "bin" / "uv")
+        assert path == str(tmp_path / "bin" / _UV_NAME)
         assert observed == [repair]
 
 
@@ -260,7 +272,7 @@ class TestUpdateManagedUv:
         vulnerable-runtime repair probe still runs (CVE repair is never gated)."""
         from youtab_agent_cli.managed_uv import RuntimeRepairResult, update_managed_uv
 
-        uv = tmp_path / "bin" / "uv"
+        uv = tmp_path / "bin" / _UV_NAME
         _make_executable(uv)
         # Fresh stamp under the isolated YOUTAB_AGENT_HOME.
         import youtab_constants
@@ -287,7 +299,7 @@ class TestUpdateManagedUv:
 
         from youtab_agent_cli.managed_uv import UV_SELF_UPDATE_INTERVAL_SECONDS, update_managed_uv
 
-        uv = tmp_path / "bin" / "uv"
+        uv = tmp_path / "bin" / _UV_NAME
         _make_executable(uv)
         import youtab_constants
         stamp = youtab_constants.get_youtab_home() / "cache" / ".uv_self_update_stamp"
@@ -563,7 +575,8 @@ class TestRuntimeCutover:
 class TestInstallUvInternals:
     def test_posix_sets_uv_unmanaged_install(self, tmp_path):
         target = tmp_path / "bin" / "uv"
-        with patch("youtab_agent_cli.managed_uv._install_uv_posix") as mock_posix:
+        with patch("youtab_agent_cli.managed_uv.platform.system", return_value="Linux"), \
+             patch("youtab_agent_cli.managed_uv._install_uv_posix") as mock_posix:
             from youtab_agent_cli.managed_uv import _install_uv
             _install_uv(target)
             mock_posix.assert_called_once()
@@ -955,9 +968,9 @@ class TestDefaultLiveVenv:
         root.mkdir()
         (root / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
         for d in dirs:
-            bin_dir = root / d / "bin"
+            bin_dir = root / d / ("Scripts" if os.name == "nt" else "bin")
             bin_dir.mkdir(parents=True)
-            (bin_dir / "python").write_text("py", encoding="utf-8")
+            (bin_dir / ("python.exe" if os.name == "nt" else "python")).write_text("py", encoding="utf-8")
         return root
 
     def test_dot_venv_only_is_targeted(self, tmp_path):

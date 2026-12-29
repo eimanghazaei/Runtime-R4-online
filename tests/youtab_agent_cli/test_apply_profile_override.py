@@ -26,7 +26,10 @@ def _run_apply_profile_override(
     Returns the value of os.environ["YOUTAB_AGENT_HOME"] after the call,
     or None if unset.
     """
-    youtab_root = tmp_path / ".youtab-agent-runtime"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    youtab_root = Path(youtab_home) if youtab_home else tmp_path / (
+        "youtab" if os.name == "nt" else ".youtab-agent-runtime"
+    )
     youtab_root.mkdir(parents=True, exist_ok=True)
 
     if active_profile is not None:
@@ -100,9 +103,10 @@ class TestApplyProfileOverrideYoutabHomeGuard:
         monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
         monkeypatch.setattr(sys, "argv", ["youtab", "-p", "elias", "gateway", "install", "--system"])
 
-        import pwd
-
-        monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_dir=str(user_home)))
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setitem(sys.modules, "pwd", SimpleNamespace(
+            getpwnam=lambda name: SimpleNamespace(pw_dir=str(user_home))
+        ))
 
         from youtab_agent_cli.main import _apply_profile_override
         _apply_profile_override()
@@ -146,7 +150,8 @@ class TestSupervisedChildIgnoresStickyProfile:
         """A supervised named-profile slot passes ``-p <name>`` explicitly;
         that must still resolve (the sentinel guard only skips the sticky
         active_profile fallback, never an explicit flag)."""
-        youtab_root = tmp_path / ".youtab-agent-runtime"
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        youtab_root = tmp_path / ("youtab" if os.name == "nt" else ".youtab-agent-runtime")
         youtab_root.mkdir(parents=True, exist_ok=True)
         (youtab_root / "active_profile").write_text("briefer", encoding="utf-8")
         (youtab_root / "profiles" / "briefer").mkdir(parents=True, exist_ok=True)

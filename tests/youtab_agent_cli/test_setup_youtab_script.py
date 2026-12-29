@@ -7,7 +7,8 @@ SETUP_SCRIPT = REPO_ROOT / "setup-youtab.sh"
 
 
 def test_setup_youtab_script_is_valid_shell():
-    result = subprocess.run(["bash", "-n", str(SETUP_SCRIPT)], capture_output=True, text=True)
+    from tools.environments.local import _find_bash
+    result = subprocess.run([_find_bash(), "-n", SETUP_SCRIPT.as_posix()], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 

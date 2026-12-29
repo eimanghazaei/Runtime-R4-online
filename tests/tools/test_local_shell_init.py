@@ -7,6 +7,7 @@ tests verify the config-driven prelude that fixes that.
 """
 
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,11 @@ from tools.environments.local import (
 
 
 class TestResolveShellInitFiles:
+    @pytest.fixture(autouse=True)
+    def posix_home(self, monkeypatch, tmp_path):
+        monkeypatch.setattr("tools.environments.local._IS_WINDOWS", False)
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
     def test_auto_sources_bashrc_when_present(self, tmp_path, monkeypatch):
         bashrc = tmp_path / ".bashrc"
         bashrc.write_text('export MARKER=seen\n', encoding="utf-8")
@@ -31,7 +37,7 @@ class TestResolveShellInitFiles:
         ):
             resolved = _resolve_shell_init_files()
 
-        assert resolved == [str(bashrc)]
+        assert list(map(Path, resolved)) == [bashrc]
 
     def test_auto_sources_profile_when_present(self, tmp_path, monkeypatch):
         """~/.profile is where ``n`` / ``nvm`` installers typically write
@@ -48,7 +54,7 @@ class TestResolveShellInitFiles:
         ):
             resolved = _resolve_shell_init_files()
 
-        assert resolved == [str(profile)]
+        assert list(map(Path, resolved)) == [profile]
 
 
     def test_auto_sources_profile_before_bashrc(self, tmp_path, monkeypatch):
@@ -70,7 +76,7 @@ class TestResolveShellInitFiles:
         ):
             resolved = _resolve_shell_init_files()
 
-        assert resolved == [str(profile), str(bash_profile), str(bashrc)]
+        assert list(map(Path, resolved)) == [profile, bash_profile, bashrc]
 
     def test_skips_bashrc_when_missing(self, tmp_path, monkeypatch):
         # No rc files written.

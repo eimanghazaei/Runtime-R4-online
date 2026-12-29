@@ -6,6 +6,7 @@ import pytest
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
+from tools.environments.local import _find_bash, _msys_to_windows_path
 
 from tools.file_operations import (
     _is_write_denied,
@@ -398,8 +399,7 @@ class TestSearchFilesFallbackHiddenPaths:
 
         def execute(command, **kwargs):
             completed = subprocess.run(
-                command,
-                shell=True,
+                [_find_bash(), "-c", command],
                 text=True,
                 capture_output=True,
             )
@@ -429,7 +429,7 @@ class TestSearchFilesFallbackHiddenPaths:
         result = ops._search_files("*.log", str(root), limit=50, offset=0)
 
         assert result.error is None
-        assert set(result.files) == {str(visible_file), str(visible_nested_file)}
+        assert {Path(_msys_to_windows_path(p)) for p in result.files} == {visible_file, visible_nested_file}
 
     def test_normal_root_still_excludes_hidden_descendants(self, tmp_path, monkeypatch):
         """Fallback find should still exclude hidden descendant paths for normal roots."""
@@ -448,7 +448,7 @@ class TestSearchFilesFallbackHiddenPaths:
         result = ops._search_files("*.log", str(root), limit=50, offset=0)
 
         assert result.error is None
-        assert set(result.files) == {str(visible_file), str(visible_nested_file)}
+        assert {Path(_msys_to_windows_path(p)) for p in result.files} == {visible_file, visible_nested_file}
 
 
 class TestShellFileOpsWriteDenied:
@@ -571,8 +571,7 @@ class TestAtomicWriteNewFilePermissions:
 
         def execute(command, **kwargs):
             completed = subprocess.run(
-                command,
-                shell=True,
+                [_find_bash(), "-c", command],
                 text=True,
                 capture_output=True,
                 input=kwargs.get("stdin_data"),

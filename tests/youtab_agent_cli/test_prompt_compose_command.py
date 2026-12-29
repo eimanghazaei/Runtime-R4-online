@@ -7,9 +7,8 @@ uses). These drive a fake editor subprocess to verify read-back, header
 stripping, seeding, and the empty-buffer cancel path.
 """
 
-import os
-import stat
-import tempfile
+import shlex
+import sys
 
 import pytest
 
@@ -23,16 +22,10 @@ class _Stub(CLICommandsMixin):
 
 
 def _fake_editor(body: str, mode: str = "append") -> str:
-    """Write a tiny shell 'editor' that mutates the file it is handed."""
-    f = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False)
-    if mode == "append":
-        f.write("#!/usr/bin/env bash\n")
-        f.write(f"cat >> \"$1\" <<'EOF'\n{body}\nEOF\n")
-    else:  # clear
-        f.write("#!/usr/bin/env bash\n: > \"$1\"\n")
-    f.close()
-    os.chmod(f.name, os.stat(f.name).st_mode | stat.S_IEXEC)
-    return f.name
+    """Run a portable editor stub via the active Python interpreter."""
+    action = "a" if mode == "append" else "w"
+    code = f"import sys; open(sys.argv[1], {action!r}, encoding='utf8').write({body!r})"
+    return shlex.join([sys.executable, "-c", code])
 
 
 @pytest.fixture(autouse=True)

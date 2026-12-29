@@ -6,6 +6,14 @@ import pytest
 
 
 @pytest.fixture
+def isolated_update_processes(monkeypatch):
+    """Keep simulated git updates away from real gateways and pytest workers."""
+    from youtab_agent_cli import main
+    monkeypatch.setattr(main, "_pause_windows_gateways_for_update", lambda: [])
+    monkeypatch.setattr(main, "_detect_venv_python_processes", lambda: [])
+
+
+@pytest.fixture
 def all_assignees_spawnable(monkeypatch):
     """Pretend every assignee maps to a real Youtab profile.
 

@@ -91,7 +91,8 @@ class TestFindStaleDashboardPids:
 
 
 
-    def test_self_pid_excluded(self):
+    def test_self_pid_excluded(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
                 returncode=0,
@@ -288,8 +289,10 @@ class TestSupervisedBackendRestart:
     def _live(self):
         return sys.modules["youtab_agent_cli.main"]
 
-    def test_supervised_pid_restarts_owning_unit(self, capsys):
+    def test_supervised_pid_restarts_owning_unit(self, capsys, monkeypatch):
         """A killed PID whose cgroup names a custom unit → systemctl restart."""
+        monkeypatch.setattr("gateway.status._pid_exists", lambda pid: False)
+        monkeypatch.setattr(sys, "platform", "linux")
         live = self._live()
 
         def fake_kill(pid, sig):
@@ -324,7 +327,9 @@ class TestManualBackendRespawn:
         return sys.modules["youtab_agent_cli.main"]
 
 
-    def test_argv_capture_failure_falls_back_to_hint(self, capsys):
+    def test_argv_capture_failure_falls_back_to_hint(self, capsys, monkeypatch):
+        monkeypatch.setattr("gateway.status._pid_exists", lambda pid: False)
+        monkeypatch.setattr(sys, "platform", "linux")
         live = self._live()
 
         def fake_kill(pid, sig):
@@ -384,6 +389,7 @@ class TestCmdlineCapture:
         return sys.modules["youtab_agent_cli.main"]
 
     def test_reads_proc_cmdline_when_available(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
         live = self._live()
         proc_file = tmp_path / "cmdline"
         proc_file.write_bytes(b"/usr/bin/python3\x00-m\x00youtab_agent_cli.main\x00serve\x00")
@@ -409,6 +415,7 @@ class TestCmdlineCapture:
         assert argv == ["/usr/bin/python3", "-m", "youtab_agent_cli.main", "serve"]
 
     def test_falls_back_to_ps_without_proc(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
         live = self._live()
 
         def fake_run(args, *a, **kw):

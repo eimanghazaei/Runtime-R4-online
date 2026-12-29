@@ -170,32 +170,37 @@ class TestSIGKILLEscalation:
         not __import__("shutil").which("bash"),
         reason="Requires bash"
     )
-    def test_sigterm_trap_killed_within_2s(self):
+    def test_sigterm_trap_killed_within_2s(self, tmp_path):
         """A process that traps SIGTERM should be SIGKILL'd after 1s grace."""
         from tools.interrupt import set_interrupt
         from tools.environments.local import LocalEnvironment
 
         set_interrupt(False)
-        env = LocalEnvironment(cwd="/tmp", timeout=30)
+        env = LocalEnvironment(cwd=str(tmp_path), timeout=30)
 
-        # Start execution in a thread, interrupt after 0.5s
+        # Measure interruption after bash has installed the trap, excluding
+        # cold login-shell startup on Windows and busy runners.
         result_holder = {"value": None}
 
         def _run():
             result_holder["value"] = env.execute(
-                "trap '' TERM; sleep 60",
+                "trap '' TERM; touch trap-ready; sleep 60",
                 timeout=30,
             )
 
         t = threading.Thread(target=_run)
         t.start()
 
-        time.sleep(0.5)
+        deadline = time.monotonic() + 20
+        while not (tmp_path / "trap-ready").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        ready = (tmp_path / "trap-ready").exists()
         set_interrupt(True, thread_id=t.ident)
 
         t.join(timeout=5)
         set_interrupt(False, thread_id=t.ident)
 
+        assert ready, "bash did not install the trap"
         assert result_holder["value"] is not None
         assert result_holder["value"]["returncode"] == 130
         assert "interrupted" in result_holder["value"]["output"].lower()

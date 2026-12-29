@@ -25,4 +25,5 @@ def test_local_environment_keeps_existing_relative_child_cwd(tmp_path, monkeypat
         env.cleanup()
 
     assert result["returncode"] == 0
-    assert result["output"].strip() == str(project)
+    from tools.environments.local import _msys_to_windows_path
+    assert _msys_to_windows_path(result["output"].strip()) == str(project)

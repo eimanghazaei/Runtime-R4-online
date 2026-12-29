@@ -5494,6 +5494,27 @@ def _missing_web_build_tool(output: str) -> str | None:
     return None
 
 
+def _lock_web_build(handle, *, wait: bool) -> None:
+    """Serialize competing builders until the lock file is closed."""
+    if os.name == "nt":
+        import msvcrt
+        import errno
+        import time
+
+        handle.seek(0)
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError as exc:
+                if not wait or exc.errno not in (errno.EACCES, errno.EAGAIN):
+                    raise
+                time.sleep(0.1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+
+
 def _build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
     """Build the web UI frontend if npm is available, serializing across processes.
 
@@ -5511,11 +5532,6 @@ def _build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
     """
     if not (web_dir / "package.json").exists():
         return True
-    try:
-        import fcntl
-    except ImportError:
-        # Windows: no flock — fall through to the unserialized build.
-        return _do_build_web_ui(web_dir, fatal=fatal)
     project_root = web_dir.parent.parent if web_dir.parent.name == "apps" else web_dir.parent
     dist_index = project_root / "youtab_agent_cli" / "web_dist" / "index.html"
     try:
@@ -5524,14 +5540,14 @@ def _build_web_ui(web_dir: Path, *, fatal: bool = False) -> bool:
         return _do_build_web_ui(web_dir, fatal=fatal)
     try:
         try:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_web_build(lock_file, wait=False)
         except OSError:
             if dist_index.exists():
                 # Another process is already building — serve the current
                 # dist instead of piling a second build onto the same tree.
                 return True
             # No dist at all (first-ever build): wait for the builder.
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            _lock_web_build(lock_file, wait=True)
         return _do_build_web_ui(web_dir, fatal=fatal)
     finally:
         lock_file.close()

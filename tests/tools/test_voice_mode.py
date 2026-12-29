@@ -200,6 +200,7 @@ class TestDetectAudioEnvironment:
 
     def test_wsl_without_pulse_blocks_voice(self, monkeypatch, tmp_path):
         """WSL without PULSE_SERVER should block voice mode."""
+        monkeypatch.setattr("tools.voice_mode._wsl_powershell_tts_available", lambda: False)
         monkeypatch.delenv("SSH_CLIENT", raising=False)
         monkeypatch.delenv("SSH_TTY", raising=False)
         monkeypatch.delenv("SSH_CONNECTION", raising=False)
@@ -1377,6 +1378,10 @@ class TestWSL2PowerShellFallback:
     play_audio_file() should insert a PowerShell-based player at the front
     of the player list when powershell.exe and ffmpeg are available.
     """
+
+    @pytest.fixture(autouse=True)
+    def wsl_kernel(self, monkeypatch):
+        monkeypatch.setattr("platform.system", lambda: "Linux")
 
     def _fake_check_output(self, responses):
         """Build a subprocess.check_output side_effect from a list of responses."""

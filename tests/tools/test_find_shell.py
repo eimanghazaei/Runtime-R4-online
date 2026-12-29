@@ -16,6 +16,7 @@ import pytest
 from tools.environments.local import _find_bash, _find_shell
 
 
+@patch("tools.environments.local._IS_WINDOWS", False)
 class TestFindShellPrefersUserShell:
     """_find_shell should prefer $SHELL over bash on POSIX."""
 
@@ -33,7 +34,8 @@ class TestFindShellPrefersUserShell:
         fake = tmp_path / "zsh"
         fake.touch()
         fake.chmod(0o644)  # not executable
-        with patch.dict(os.environ, {"SHELL": str(fake)}):
+        with patch.dict(os.environ, {"SHELL": str(fake)}), \
+             patch("tools.environments.local.os.access", return_value=False):
             assert _find_shell() == _find_bash()
 
     def test_falls_back_for_incompatible_shell_fish(self, tmp_path):

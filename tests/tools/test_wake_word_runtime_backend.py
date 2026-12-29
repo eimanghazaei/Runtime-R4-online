@@ -57,7 +57,8 @@ WAKEWORDS = Path(ww.__file__).parent / "wakewords"
 
 
 def _platform(monkeypatch, system: str, machine: str) -> None:
-    monkeypatch.setattr(ww.sys, "platform", system)
+    # NumPy must detect the actual host while the engine sees the test OS.
+    monkeypatch.setattr(ww, "sys", types.SimpleNamespace(platform=system, modules=sys.modules))
     monkeypatch.setattr("platform.machine", lambda: machine)
 
 

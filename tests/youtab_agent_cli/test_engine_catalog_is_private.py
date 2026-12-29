@@ -117,7 +117,7 @@ def test_no_source_file_still_advertises_a_public_catalogue_url():
 
     offenders: list[str] = []
     for rel in tracked:
-        if rel.startswith("docs/evidence/") or rel == str(Path(__file__).relative_to(REPO)):
+        if rel.startswith("docs/evidence/") or rel == Path(__file__).relative_to(REPO).as_posix():
             continue  # evidence records the finding; this file names it to forbid it
         path = REPO / rel
         try:

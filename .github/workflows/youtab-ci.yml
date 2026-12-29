@@ -235,6 +235,37 @@ jobs:
       - name: Real-human ingestion guards (train-split-only, sealed speaker, excluded clips)
         run: python -m pytest tests/tools/test_wakeword_human_training_data.py -q
 
+  windows-runtime:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
+        with:
+          python-version: "3.12"
+      - name: Install runtime test dependencies
+        run: python -m pip install -e '.[dev,web,slack,wakeword-ingest]'
+      - name: Native Windows file, process and workspace regressions
+        shell: bash
+        env:
+          YOUTAB_AGENT_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: |
+          export YOUTAB_AGENT_PYTHON="$(cygpath -u "$YOUTAB_AGENT_PYTHON")"
+          scripts/run_tests.sh -j 4 --file-retries 0 -q \
+            tests/tools/test_file_read_guards.py \
+            tests/tools/test_file_write_safety.py \
+            tests/tools/test_file_operations.py \
+            tests/tools/test_file_sync.py \
+            tests/tools/test_local_background_child_hang.py \
+            tests/tools/test_process_registry.py \
+            tests/tools/test_search_error_guard.py \
+            tests/tools/test_skills_hub.py \
+            tests/tools/test_tirith_security.py \
+            tests/youtab_agent_cli/test_kanban_boards.py \
+            tests/youtab_agent_cli/test_kanban_worker_image_extraction.py \
+            tests/youtab_agent_cli/test_managed_uv.py \
+            tests/youtab_agent_cli/test_web_ui_build.py
+
   javascript:
     runs-on: ubuntu-latest
     steps:

@@ -44,7 +44,8 @@ def _expand_tilde(path: str) -> str:
     except Exception:
         home = None
     if home and (path == "~" or path.startswith("~/")):
-        return home if path == "~" else os.path.join(home, path[2:])
+        join = posixpath.join if home.startswith("/") else os.path.join
+        return home if path == "~" else join(home, path[2:])
     return os.path.expanduser(path)
 
 
@@ -439,9 +440,14 @@ def _path_resolution_warning(filepath: str, resolved: Path, task_id: str = "defa
         return None
 
 
+def _policy_path(path: str) -> str:
+    """Compare POSIX policy paths even when Windows normalized their separators."""
+    return os.path.normpath(path).replace(os.sep, "/")
+
+
 def _is_blocked_device_path(path: str) -> bool:
     """Return True for concrete device/fd paths that can hang reads."""
-    normalized = os.path.normpath(_expand_tilde(path))
+    normalized = _policy_path(_expand_tilde(path))
     if normalized in _BLOCKED_DEVICE_PATHS:
         return True
     # /proc/self/fd/0-2 and /proc/<pid>/fd/0-2 are Linux aliases for stdio
@@ -604,17 +610,17 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
         f"Refusing to write to sensitive system path: {filepath}\n"
         "Use the terminal tool with sudo if you need to modify system files."
     )
-    for prefix in _SENSITIVE_PATH_PREFIXES:
-        if resolved.startswith(prefix) or normalized.startswith(prefix):
+    for candidate in (_policy_path(resolved), _policy_path(normalized)):
+        if candidate.startswith(_SENSITIVE_PATH_PREFIXES) or candidate in _SENSITIVE_EXACT_PATHS:
             return _err
-    if resolved in _SENSITIVE_EXACT_PATHS or normalized in _SENSITIVE_EXACT_PATHS:
-        return _err
     # Prevent agents from modifying the Youtab config file directly.
     # approvals.mode and other security settings live here; a malicious or
     # prompt-injected agent could silently disable exec approval by writing to
     # this file.
     youtab_config = _get_youtab_config_resolved()
-    if youtab_config and (resolved == youtab_config or normalized == youtab_config):
+    if youtab_config and os.path.normcase(youtab_config) in {
+        os.path.normcase(resolved), os.path.normcase(normalized)
+    }:
         return (
             f"Refusing to write to Youtab config file: {filepath}\n"
             "Agent cannot modify security-sensitive configuration. "

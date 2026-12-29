@@ -34,7 +34,7 @@ class TestResolveSafeCwd:
         ``os.path.dirname('/') == '/'`` is the loop's exit condition."""
         sep = os.path.sep
         monkeypatch.setattr(os.path, "isdir", lambda p: p == sep)
-        assert _resolve_safe_cwd("/no/such/deep/dir") == sep
+        assert _resolve_safe_cwd(os.path.join(sep, "no", "such", "deep", "dir")) == sep
 
 
 def _fake_interrupt():

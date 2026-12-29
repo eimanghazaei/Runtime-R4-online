@@ -1912,6 +1912,20 @@ def store_status(checkpoint_base: Optional[Path] = None) -> Dict:
     return out
 
 
+def _retry_readonly_git_file(func, path, exc_info):
+    """Git marks objects read-only. Only retry unlink of regular Windows files."""
+    import stat
+
+    error = exc_info[1]
+    if os.name != "nt" or func is not os.unlink or not isinstance(error, PermissionError):
+        raise error
+    info = os.lstat(path)
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & stat.S_IWRITE or info.st_nlink != 1:
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def clear_all(checkpoint_base: Optional[Path] = None) -> Dict[str, int]:
     """Nuke the entire checkpoint base (store + legacy).  Irreversible.
 
@@ -1923,7 +1937,7 @@ def clear_all(checkpoint_base: Optional[Path] = None) -> Dict[str, int]:
         return out
     size = _dir_size_bytes(base)
     try:
-        shutil.rmtree(base)
+        shutil.rmtree(base, onerror=_retry_readonly_git_file)
         out["bytes_freed"] = size
         out["deleted"] = True
     except OSError as exc:
