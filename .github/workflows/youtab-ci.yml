@@ -252,6 +252,7 @@ jobs:
         run: |
           export YOUTAB_AGENT_PYTHON="$(cygpath -u "$YOUTAB_AGENT_PYTHON")"
           scripts/run_tests.sh -j 4 --file-retries 0 -q \
+            tests/tools/test_code_execution.py \
             tests/tools/test_file_read_guards.py \
             tests/tools/test_file_write_safety.py \
             tests/tools/test_file_operations.py \
