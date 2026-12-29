@@ -99,10 +99,14 @@ class TestDetectDangerousRm:
             assert "delete" in desc.lower()
 
 
-    def test_nonrecursive_verification_artifact_cleanup_is_not_dangerous(self):
-        with mock_patch("tempfile.gettempdir", return_value="/tmp"):
+    def test_nonrecursive_verification_artifact_cleanup_is_not_dangerous(self, tmp_path):
+        import shlex
+        with mock_patch("tempfile.gettempdir", return_value=str(tmp_path)):
             for prefix in ("youtab-verify-", "youtab-ad-hoc-"):
-                assert detect_dangerous_command(f"rm -f /tmp/{prefix}example.py") == (
+                target = tmp_path.resolve() / f"{prefix}example.py"
+                command = shlex.join(["rm", "-f", str(target)])
+                assert approval_module._is_verification_artifact_cleanup(command)
+                assert detect_dangerous_command(command) == (
                     False,
                     None,
                     None,

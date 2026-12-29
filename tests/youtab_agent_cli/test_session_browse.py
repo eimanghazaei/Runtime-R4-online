@@ -107,7 +107,7 @@ class TestCursesBrowse:
         mock_stdscr.getch.side_effect = key_sequence
 
         # Capture what curses.wrapper receives and call it with our mock
-        with patch("curses.wrapper") as mock_wrapper:
+        with patch.dict("sys.modules", {"curses": MagicMock()}), patch("curses.wrapper") as mock_wrapper:
             # When wrapper is called, invoke the function with our mock stdscr
             def run_inner(func):
                 try:

@@ -65,8 +65,13 @@ _IMAGE_EXT_PATTERN = "|".join(e.lstrip(".") for e in _IMAGE_EXTS)
 # Absolute / home-relative local image path. Matches the same shape gateway's
 # extract_local_files() uses: anchors to ``~/`` or ``/``, ignores matches inside
 # URLs (the ``(?<![/:\w.])`` lookbehind), and case-insensitive on the extension.
+# Native drive paths are local only on Windows. Do not match UNC shares,
+# drive-relative paths or drive letters embedded in URLs.
+_LOCAL_IMAGE_ROOT = r"(?:~/|/|[A-Za-z]:[\\/])" if os.name == "nt" else r"(?:~/|/)"
+_LOCAL_IMAGE_SEP = r"[\\/]" if os.name == "nt" else "/"
 _LOCAL_IMAGE_PATH_RE = re.compile(
-    r"(?<![/:\w.])(?:~/|/)(?:[\w.\-]+/)*[\w.\-]+\.(?:" + _IMAGE_EXT_PATTERN + r")\b",
+    r"(?<![\\/:\w.])" + _LOCAL_IMAGE_ROOT
+    + r"(?:[\w.()\-]+" + _LOCAL_IMAGE_SEP + r")*[\w.\-]+\.(?:" + _IMAGE_EXT_PATTERN + r")\b",
     re.IGNORECASE,
 )
 

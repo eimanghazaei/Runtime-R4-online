@@ -91,7 +91,8 @@ class TestGenerateBash:
             f.write(out)
             path = f.name
         try:
-            result = subprocess.run(["bash", "-n", path], capture_output=True)
+            from tools.environments.local import _find_bash, _bash_safe_path
+            result = subprocess.run([_find_bash(), "-n", _bash_safe_path(path)], capture_output=True)
             assert result.returncode == 0, result.stderr.decode()
         finally:
             os.unlink(path)

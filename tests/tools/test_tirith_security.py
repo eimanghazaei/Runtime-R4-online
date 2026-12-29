@@ -15,11 +15,15 @@ from tools.tirith_security import check_command_security, ensure_installed
 
 
 @pytest.fixture(autouse=True)
-def _reset_resolved_path():
+def _reset_resolved_path(request, monkeypatch):
     """Pre-set cached path to skip auto-install in scan tests.
     Tests that specifically test ensure_installed / resolve behavior
     reset this to None themselves.
     """
+    # Subprocess contract tests simulate a host with a supported binary.
+    # Keep real platform detection for the separate unsupported-host matrix.
+    if request.cls is not TestUnsupportedPlatform:
+        monkeypatch.setattr(_tirith_mod, "_detect_target", lambda: "x86_64-unknown-linux-musl")
     _tirith_mod._resolved_path = "tirith"
     _tirith_mod._install_thread = None
     _tirith_mod._install_failure_reason = ""

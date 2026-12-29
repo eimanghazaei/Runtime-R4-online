@@ -166,8 +166,8 @@ def test_warning_fires_when_relative_path_escapes_workspace(_isolated_cwd, monke
 
     assert warn is not None
     assert "OUTSIDE the active workspace" in warn
-    assert str(decoy) in warn
-    assert str(workspace) in warn
+    assert repr(str(resolved_in_decoy)) in warn
+    assert repr(str(workspace)) in warn
 
 
 # ── Fix C: sentinel TERMINAL_CWD + empty-registry worktree anchoring ─────────
@@ -199,7 +199,7 @@ def test_warning_fires_from_terminal_cwd_when_registry_empty(_isolated_cwd, monk
 
     assert warn is not None
     assert "OUTSIDE the active workspace" in warn
-    assert str(workspace) in warn
+    assert repr(str(workspace)) in warn
 
 
 # ── Fix A: write_file / patch report the resolved ABSOLUTE path ──────────────

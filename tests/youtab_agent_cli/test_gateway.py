@@ -1,8 +1,6 @@
 """Tests for youtab_agent_cli.gateway."""
 
-import argparse
 import os
-import pty
 import signal
 import subprocess
 import sys
@@ -110,7 +108,13 @@ def test_gateway_run_subprocess_preserves_daemon_exit_codes(
 
     master_fd = slave_fd = None
     try:
-        if stdin_is_tty:
+        if stdin_is_tty and os.name == "nt":
+            # Windows has no POSIX pty. Exercise the same TTY branch in a
+            # real child and still assert its process-level exit status.
+            script = "import sys\nsys.stdin.isatty = lambda: True\n" + script
+            stdin = subprocess.DEVNULL
+        elif stdin_is_tty:
+            import pty
             master_fd, slave_fd = pty.openpty()
             stdin = slave_fd
         else:
@@ -220,6 +224,7 @@ class TestContainerSystemdSupport:
 
 
 def test_systemd_install_checks_linger_status(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(os, "getuid", lambda: 1000, raising=False)
     unit_path = tmp_path / "systemd" / "user" / "youtab-gateway.service"
 
     monkeypatch.setattr(gateway, "get_systemd_unit_path", lambda system=False: unit_path)

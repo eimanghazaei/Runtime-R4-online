@@ -251,10 +251,14 @@ class TestAtomicWrite:
         target = tmp_path / "edit.py"
         target.write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
         os.chmod(target, 0o600)
+        # Windows exposes the writable bit, POSIX exposes the full mode.
+        original_mode = target.stat().st_mode & 0o777
+        if os.name == "posix":
+            assert original_mode == 0o600
         res = ops.patch_replace(str(target), "b = 2", "b = 22")
         assert res.success, res.error
         assert target.read_text(encoding="utf-8") == "a = 1\nb = 22\nc = 3\n"
-        assert (os.stat(target).st_mode & 0o777) == 0o600
+        assert (os.stat(target).st_mode & 0o777) == original_mode
 
 
 class TestBomHandling:

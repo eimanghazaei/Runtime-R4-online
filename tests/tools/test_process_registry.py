@@ -84,6 +84,10 @@ def test_write_stdin_uses_str_for_windows_pty(monkeypatch, registry):
     assert written == ["hello\n"]
     assert isinstance(written[0], str)
 
+    assert registry.submit_stdin(session.id, "next")["status"] == "ok"
+    assert registry.close_stdin(session.id)["status"] == "ok"
+    assert written[1:] == ["next\r", "\x1a\r"]
+
 
 # =========================================================================
 # Get / Poll
@@ -335,7 +339,7 @@ class TestStdinHelpers:
         supported path.
         """
         session = registry.spawn_local(
-            'python3 -c "import sys; print(sys.stdin.read().strip())"',
+            'python3 -c "import sys; print(123456 + 7, flush=True); print(sys.stdin.read().strip())"',
             cwd=str(tmp_path),
             use_pty=True,
         )
@@ -343,10 +347,10 @@ class TestStdinHelpers:
         try:
             # Wait for the PTY child to be up rather than sleeping blindly.
             assert _wait_until(
-                lambda: registry.poll(session.id)["status"] == "running",
-                timeout=5.0,
+                lambda: "123463" in registry.poll(session.id).get("output_preview", ""),
+                timeout=20.0,
                 interval=0.02,
-            ), "PTY session never reached running"
+            ), f"PTY child never reached stdin: {registry.poll(session.id)}"
             assert registry.submit_stdin(session.id, "hello")["status"] == "ok"
             assert registry.close_stdin(session.id)["status"] == "ok"
 
@@ -359,7 +363,7 @@ class TestStdinHelpers:
                     return
                 time.sleep(0.02)
 
-            pytest.fail("process did not exit after stdin was closed")
+            pytest.fail(f"process did not exit after stdin was closed: {poll}")
         finally:
             registry.kill_process(session.id)
 
@@ -600,7 +604,7 @@ class TestPopenLeakOnSetupFailure:
         with patch("tools.process_registry._find_shell", return_value="/bin/bash"), \
              patch("subprocess.Popen", return_value=proc), \
              patch("threading.Thread", side_effect=boom), \
-             patch("os.getpgid", side_effect=ProcessLookupError), \
+             patch("os.getpgid", side_effect=ProcessLookupError, create=True), \
              patch.object(registry, "_write_checkpoint"):
             with pytest.raises(RuntimeError, match="Thread creation failed"):
                 registry.spawn_local("echo hello", cwd="/tmp")
@@ -776,7 +780,8 @@ class TestKillProcess:
             # touches ``os.kill`` directly. Mock both seams.  Disable the
             # SIGKILL-escalation step (grace=0) so it doesn't call
             # ``psutil.wait_procs`` on the FakeProcess.
-            with patch("gateway.status._pid_exists", return_value=True), \
+            with patch("tools.process_registry._IS_WINDOWS", False), \
+                 patch("gateway.status._pid_exists", return_value=True), \
                  patch.object(ProcessRegistry, "_daemon_term_grace_seconds",
                               staticmethod(lambda: 0.0)), \
                  patch.object(_psutil, "Process", side_effect=lambda pid: FakeProcess(pid)):

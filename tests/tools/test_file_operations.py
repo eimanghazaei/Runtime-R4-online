@@ -1,11 +1,11 @@
 """Tests for tools/file_operations.py — deny list, result dataclasses, helpers."""
 
 import os
-import re
 import pytest
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
+from tools.environments.local import _find_bash, _msys_to_windows_path
 
 from tools.file_operations import (
     _is_write_denied,
@@ -255,17 +255,13 @@ class TestShellFileOpsHelpers:
 
 
     def test_escape_shell_arg_rewrites_forward_slash_native_paths(self, monkeypatch, file_ops):
-        import tools.environments.local as local_mod
-
-        monkeypatch.setattr(local_mod, "_IS_WINDOWS", True)
+        monkeypatch.setattr("tools.environments.local._IS_WINDOWS", True)
         assert file_ops._escape_shell_arg(
             "C:/Users/alice/notes.txt"
         ) == "'/c/Users/alice/notes.txt'"
 
     def test_read_file_uses_bash_safe_windows_paths(self, mock_env, monkeypatch):
-        import tools.environments.local as local_mod
-
-        monkeypatch.setattr(local_mod, "_IS_WINDOWS", True)
+        monkeypatch.setattr("tools.environments.local._IS_WINDOWS", True)
         commands = []
 
         def side_effect(command, **kwargs):
@@ -398,8 +394,7 @@ class TestSearchFilesFallbackHiddenPaths:
 
         def execute(command, **kwargs):
             completed = subprocess.run(
-                command,
-                shell=True,
+                [_find_bash(), "-c", command],
                 text=True,
                 capture_output=True,
             )
@@ -429,7 +424,7 @@ class TestSearchFilesFallbackHiddenPaths:
         result = ops._search_files("*.log", str(root), limit=50, offset=0)
 
         assert result.error is None
-        assert set(result.files) == {str(visible_file), str(visible_nested_file)}
+        assert {Path(_msys_to_windows_path(p)) for p in result.files} == {visible_file, visible_nested_file}
 
     def test_normal_root_still_excludes_hidden_descendants(self, tmp_path, monkeypatch):
         """Fallback find should still exclude hidden descendant paths for normal roots."""
@@ -448,7 +443,7 @@ class TestSearchFilesFallbackHiddenPaths:
         result = ops._search_files("*.log", str(root), limit=50, offset=0)
 
         assert result.error is None
-        assert set(result.files) == {str(visible_file), str(visible_nested_file)}
+        assert {Path(_msys_to_windows_path(p)) for p in result.files} == {visible_file, visible_nested_file}
 
 
 class TestShellFileOpsWriteDenied:
@@ -571,8 +566,7 @@ class TestAtomicWriteNewFilePermissions:
 
         def execute(command, **kwargs):
             completed = subprocess.run(
-                command,
-                shell=True,
+                [_find_bash(), "-c", command],
                 text=True,
                 capture_output=True,
                 input=kwargs.get("stdin_data"),

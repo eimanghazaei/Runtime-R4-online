@@ -6619,9 +6619,7 @@ def get_recommended_default_model(provider: str = ""):
 
     if slug == "youtab":
         try:
-            from youtab_agent_cli.auth import get_local_inference_token_state
-
-            if get_local_inference_token_state() is not None or os.environ.get("YOUTAB_AGENT_DESKTOP") == "1":
+            if _provider_auth().get_local_inference_token_state() is not None or os.environ.get("YOUTAB_AGENT_DESKTOP") == "1":
                 from youtab_agent_cli.models import cached_provider_model_ids, pick_silent_default_model
                 from youtab_agent_cli.providers import youtab_api_mode
 
@@ -6915,8 +6913,10 @@ def _apply_model_assignment_sync(
     if scope == "main":
         if not provider or not model:
             raise HTTPException(status_code=400, detail="provider and model required for main")
-        from youtab_agent_cli.auth import get_local_inference_token_state
-        exact_inference = provider.strip().lower() == "youtab" and get_local_inference_token_state() is not None
+        exact_inference = (
+            provider.strip().lower() == "youtab"
+            and _provider_auth().get_local_inference_token_state() is not None
+        )
         if (
             provider.strip().lower() == "youtab"
             and os.environ.get("YOUTAB_AGENT_DESKTOP") == "1"
@@ -10261,6 +10261,13 @@ _OAUTH_PROVIDER_CATALOG: tuple[Dict[str, Any], ...] = (
 )
 
 
+def _provider_auth():
+    """Load provider auth on demand without caching profile-specific state."""
+    from youtab_agent_cli import auth as hauth
+
+    return hauth
+
+
 def _resolve_provider_status(provider_id: str, status_fn) -> Dict[str, Any]:
     """Dispatch to the right status helper for an OAuth provider entry."""
     if status_fn is not None:
@@ -10269,7 +10276,7 @@ def _resolve_provider_status(provider_id: str, status_fn) -> Dict[str, Any]:
         except Exception as e:
             return {"logged_in": False, "error": str(e)}
     try:
-        from youtab_agent_cli import auth as hauth
+        hauth = _provider_auth()
         if provider_id == "youtab":
             # Read-only accounts-tab card: refresh-free snapshot so listing
             # providers never performs an OAuth refresh.
@@ -10423,9 +10430,7 @@ def _build_oauth_catalog() -> list[Dict[str, Any]]:
         seen.add(entry["id"])
         row = dict(entry)
         if row["id"] == "youtab":
-            from youtab_agent_cli.auth import _youtab_portal_env_override
-
-            row["native_base_url"] = _youtab_portal_env_override() or row["native_base_url"]
+            row["native_base_url"] = _provider_auth()._youtab_portal_env_override() or row["native_base_url"]
         rows.append(row)
 
     # 2. Catalog accounts-providers not already covered — keeps the Accounts tab
@@ -12668,10 +12673,8 @@ def _pairing_store(profile: Optional[str] = None):
     dashboard and desktop always read the global store, so an operator on a
     named profile approves into a whitelist their gateway never consults.
 
-    ``PairingStore`` resolves the profile's home itself (``default`` maps back
-    to the global store), so this only needs to validate the name — no
-    ``_profile_scope`` needed, and nothing process-global is swapped across
-    the ``await`` boundary.
+    PairingStore can create and migrate files. Select an existing on-disk
+    profile before giving it a storage name. Nothing process-global changes.
     """
     from gateway.pairing import PairingStore
 
@@ -12679,9 +12682,22 @@ def _pairing_store(profile: Optional[str] = None):
     if not requested or requested.lower() == "current":
         return PairingStore()
 
-    _resolve_profile_dir(requested)  # 400/404 on an unknown profile
+    _resolve_profile_dir(requested)  # Retain the shared 400/404 profile checks.
+    if requested == "default":
+        return PairingStore(profile="default")
 
-    return PairingStore(profile=requested)
+    from youtab_constants import get_default_youtab_root
+
+    profiles = (get_default_youtab_root() / "profiles").resolve()
+    try:
+        directory = next((p for p in profiles.iterdir() if p.name == requested), None)
+    except FileNotFoundError:
+        directory = None
+    # A symlink or junction must never redirect an approval to a different
+    # profile, even when both names exist under this root.
+    if directory is None or directory.resolve() != directory or not directory.is_dir():
+        raise HTTPException(status_code=404, detail="Pairing profile not found.")
+    return PairingStore(profile=directory.name)
 
 
 @app.get("/api/pairing")
@@ -12691,6 +12707,14 @@ async def list_pairing(profile: Optional[str] = None):
         "pending": store.list_pending(),
         "approved": store.list_approved(),
     }
+
+
+def _pairing_platform(value: str) -> str:
+    """Platform IDs are used as filenames in the pairing store."""
+    platform = (value or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", platform):
+        raise HTTPException(status_code=400, detail="Invalid pairing platform.")
+    return platform
 
 
 @app.post("/api/pairing/approve")
@@ -12715,8 +12739,8 @@ async def approve_pairing(request: Request, body: PairingApprove):
     body selects, so it grants the lower bar and this check raises the higher
     one when the request-id branch is taken.
     """
+    platform = _pairing_platform(body.platform)
     store = _pairing_store(body.profile)
-    platform = (body.platform or "").lower().strip()
     # `request_id` is what an admin surface sends after listing pending
     # requests; `code` is the one-time code the user relays from their DM.
     # A GUI that only knows the older field name still works — a value with
@@ -12756,8 +12780,8 @@ async def approve_pairing(request: Request, body: PairingApprove):
 
 @app.post("/api/pairing/revoke")
 async def revoke_pairing(body: PairingRevoke):
+    platform = _pairing_platform(body.platform)
     store = _pairing_store(body.profile)
-    platform = (body.platform or "").lower().strip()
     if not platform or not body.user_id:
         raise HTTPException(status_code=400, detail="platform and user_id are required")
     if store.revoke(platform, body.user_id):

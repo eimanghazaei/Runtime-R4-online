@@ -96,9 +96,7 @@ BOUND_20_HOURS_PER_HOUR = 0.15
 UNDERPOWERED_HOURS = 11.659
 UNDERPOWERED_BOUND_PER_HOUR = 0.257
 
-#: A CI workflow shaped like this repository's: two single-leg jobs and one
-#: `os` matrix with an `include:`. ``test_the_real_workflow_produces_the_five...``
-#: proves the shape is the real one.
+#: Mirror the single-run jobs and the OS matrix in the real workflow.
 FIXTURE_WORKFLOW = """\
 name: Youtab Agent Runtime gates
 on:
@@ -110,6 +108,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo gates
+  windows-runtime:
+    runs-on: windows-latest
+    steps:
+      - run: echo windows
   wake-word-backends:
     strategy:
       fail-fast: false
@@ -128,6 +130,7 @@ jobs:
 
 CI_CONTEXTS = {
     "python-security": "success",
+    "windows-runtime": "success",
     "javascript": "success",
     "wake-word-backends (ubuntu-latest)": "success",
     "wake-word-backends (windows-latest)": "success",
@@ -1031,8 +1034,9 @@ def test_a_ci_leg_that_never_ran_is_not_a_leg_that_passed(promotion: Promotion) 
     assert "wake-word-backends (macos-latest)" in messages
 
 
-def test_a_red_ci_context_is_refused(promotion: Promotion) -> None:
-    promotion.record["ci"]["contexts"]["javascript"] = "failure"
+@pytest.mark.parametrize("context", ["javascript", "windows-runtime"])
+def test_a_red_ci_context_is_refused(promotion: Promotion, context: str) -> None:
+    promotion.record["ci"]["contexts"][context] = "failure"
     promotion.seal()
     assert "concluded 'failure'" in _refuses(promotion, "ci_success")
 
@@ -1432,7 +1436,7 @@ def test_a_clean_run_bound_matches_its_closed_form_and_shrinks_with_the_sample()
 # ── the real repository, read only ───────────────────────────────────────────
 
 
-def test_the_real_workflow_produces_the_five_contexts_the_fixture_mirrors() -> None:
+def test_the_real_workflow_produces_the_contexts_the_fixture_mirrors() -> None:
     """The default the gate ships with has to be the workflow that exists."""
     contexts = pm.required_ci_contexts(REPO / ".github" / "workflows" / "youtab-ci.yml")
     assert set(contexts) == set(CI_CONTEXTS), contexts

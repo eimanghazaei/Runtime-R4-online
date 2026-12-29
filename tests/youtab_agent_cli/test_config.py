@@ -36,7 +36,11 @@ class TestGetYoutabHome:
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("YOUTAB_AGENT_HOME", None)
             home = get_youtab_home()
-            assert home == Path.home() / ".youtab-agent-runtime"
+            if os.name == "nt":
+                base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+                assert home == Path(base) / "youtab"
+            else:
+                assert home == Path.home() / ".youtab-agent-runtime"
 
 
 class TestEnsureYoutabHome:

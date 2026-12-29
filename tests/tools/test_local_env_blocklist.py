@@ -475,12 +475,14 @@ class TestSanePathIncludesHomebrew:
     """Verify _SANE_PATH includes macOS Homebrew directories."""
 
     @pytest.fixture(autouse=True)
-    def _disable_youtab_bin_injection(self):
+    def _disable_youtab_bin_injection(self, monkeypatch):
         """These tests assert the sane-path merge in isolation. Disable the
         youtab-install-dir prepend (a separate concern, covered by
         TestYoutabBinDirOnPath) so a real ``youtab`` on the test runner's PATH
         doesn't shift the asserted PATH layout."""
         from tools.environments import local as local_mod
+        monkeypatch.setattr(local_mod, "_IS_WINDOWS", False)
+        monkeypatch.setattr(local_mod, "_git_bash_bin_dirs", lambda: [])
         saved = local_mod._YOUTAB_AGENT_BIN_DIR
         local_mod._YOUTAB_AGENT_BIN_DIR = None  # resolved -> no dir to inject
         yield
@@ -521,6 +523,7 @@ class TestSanePathIncludesHomebrew:
         from tools.environments.local import _make_run_env
         windows_env = {"Path": r"C:\Windows\System32;C:\Program Files\Git\bin"}
         monkeypatch.setattr(local_mod, "_IS_WINDOWS", True)
+        monkeypatch.setattr(local_mod, "_git_bash_bin_dirs", lambda: [])
         with patch.object(local_mod.os, "environ", windows_env):
             result = _make_run_env({})
         assert result["Path"] == windows_env["Path"]
@@ -562,7 +565,7 @@ class TestYoutabBinDirOnPath:
         self._reset_cache()
         local_mod._YOUTAB_AGENT_BIN_DIR = "/opt/youtab/bin"
         monkeypatch.setattr(local_mod, "_IS_WINDOWS", False)
-        with patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}, clear=True):
+        with patch.dict(os.environ, {"PATH": os.pathsep.join(["/usr/bin", "/bin"])}, clear=True):
             result = _make_run_env({})
         entries = result["PATH"].split(os.pathsep)
         assert entries[0] == "/opt/youtab/bin"

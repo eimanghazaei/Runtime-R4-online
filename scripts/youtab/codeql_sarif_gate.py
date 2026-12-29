@@ -197,11 +197,15 @@ def inspect(directory: Path, baseline_path: Path | None = None,
                     tags = set(rules[rule_id].get("properties", {}).get("tags", []))
                     if ("security" in tags or not tags.intersection(
                             {"quality", "reliability", "maintainability", "correctness"}) or
-                            path in changed or not Path(path).is_file() or quality[key] > baseline[key]):
+                            not Path(path).is_file() or quality[key] > baseline[key]):
                         raise ValueError(f"reviewed PR quality finding is not eligible: {rule_id} {path}")
+                    # A touched file must clear the reviewed fingerprint. The
+                    # historical review record remains immutable after a fix.
+                    if path in changed and current[key]:
+                        raise ValueError(f"reviewed PR quality finding remains: {rule_id} {path}")
                 # The first full scan already contains these fingerprints.
                 # Adding them again would allow a duplicate occurrence.
-                reviewed_quality_count = sum(quality.values())
+                reviewed_quality_count = sum((quality & current).values())
             if baseline and not current and not pull_request:
                 raise ValueError("CodeQL reported zero findings against a nonempty baseline")
     except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:

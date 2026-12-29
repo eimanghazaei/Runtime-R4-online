@@ -59,6 +59,39 @@ class TestAtomicJsonWrite:
         assert json.loads(target.read_text(encoding="utf-8")) == {"api_key": "secret"}
 
 
+    @pytest.mark.parametrize("winerror", [5, 32, 33])
+    def test_transient_windows_contention_retries_rename(self, tmp_path, winerror):
+        target = tmp_path / "state.json"
+        target.write_text("{}", encoding="utf-8")
+        replace = os.replace
+        busy = PermissionError("busy")
+        busy.winerror = winerror
+
+        def contend(src, dst):
+            assert target.read_text(encoding="utf-8") == "{}"
+            if rename.call_count == 1:
+                raise busy
+            return replace(src, dst)
+
+        with patch("utils.os.replace", side_effect=contend) as rename:
+            atomic_json_write(target, {"saved": True})
+        assert rename.call_count == 2
+        assert json.loads(target.read_text(encoding="utf-8")) == {"saved": True}
+
+    @pytest.mark.parametrize("winerror, attempts", [(5, 6), (None, 1)])
+    def test_persistent_denial_preserves_original(self, tmp_path, winerror, attempts):
+        target = tmp_path / "state.json"
+        target.write_text("{}", encoding="utf-8")
+        before = set(tmp_path.iterdir())
+        denied = PermissionError("denied")
+        denied.winerror = winerror
+        with patch("utils.os.replace", side_effect=denied) as rename:
+            with pytest.raises(PermissionError):
+                atomic_json_write(target, {"saved": True})
+        assert rename.call_count == attempts
+        assert target.read_text(encoding="utf-8") == "{}"
+        assert set(tmp_path.iterdir()) == before
+
     def test_concurrent_writes_dont_corrupt(self, tmp_path):
         """Multiple rapid writes should each produce valid JSON."""
         import threading

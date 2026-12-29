@@ -338,8 +338,7 @@ class TestWorkingDirResolution:
         filepath.parent.mkdir(parents=True)
         filepath.write_text("x\n", encoding="utf-8")
 
-        import pathlib as _pl
-        _real_exists = _pl.Path.exists
+        _real_exists = Path.exists
 
         def _guarded_exists(self):
             s = str(self)
@@ -353,7 +352,7 @@ class TestWorkingDirResolution:
                 return False
             return _real_exists(self)
 
-        monkeypatch.setattr(_pl.Path, "exists", _guarded_exists)
+        monkeypatch.setattr(Path, "exists", _guarded_exists)
         assert m.get_working_dir_for_path(str(filepath)) == str(filepath.parent)
 
 
@@ -382,7 +381,7 @@ class TestGitEnvIsolation:
         env = _git_env(
             store, str(work), index_file=store / "indexes" / "abc",
         )
-        assert env["GIT_INDEX_FILE"].endswith("indexes/abc")
+        assert Path(env["GIT_INDEX_FILE"]).as_posix().endswith("indexes/abc")
 
         # ~ in the work tree is expanded.
         tilde_work = fake_home / "work"

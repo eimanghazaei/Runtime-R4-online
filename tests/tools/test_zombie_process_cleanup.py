@@ -5,12 +5,11 @@ Reproduction for issue #7131: zombie process accumulation on long-running
 gateway deployments.
 """
 
-import os
-import signal
 import subprocess
 import sys
 import threading
 
+import psutil
 
 
 def _spawn_sleep(seconds: float = 60) -> subprocess.Popen:
@@ -22,11 +21,7 @@ def _spawn_sleep(seconds: float = 60) -> subprocess.Popen:
 
 def _pid_alive(pid: int) -> bool:
     """Return True if a process with the given PID is still running."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except (ProcessLookupError, PermissionError):
-        return False
+    return psutil.pid_exists(pid)
 
 
 class TestZombieReproduction:
@@ -36,13 +31,14 @@ class TestZombieReproduction:
         """REPRODUCTION: processes spawned directly survive if no one kills
         them — this models the gap that causes zombie accumulation when
         the gateway drops agent references without calling close()."""
-        pids = []
+        children = []
 
         try:
             for _ in range(3):
                 proc = _spawn_sleep(60)
-                pids.append(proc.pid)
+                children.append(psutil.Process(proc.pid))
 
+            pids = [child.pid for child in children]
             for pid in pids:
                 assert _pid_alive(pid), f"PID {pid} should be alive after spawn"
 
@@ -56,11 +52,12 @@ class TestZombieReproduction:
                     f"expected it to survive (demonstrating the bug)"
                 )
         finally:
-            for pid in pids:
+            for child in children:
                 try:
-                    os.kill(pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                    child.kill()
+                    child.wait(timeout=5)
+                except psutil.NoSuchProcess:
+                    continue  # The child exited between the probe and cleanup.
 
     def test_explicit_terminate_reaps_processes(self):
         """Explicitly terminating+waiting on Popen handles works.

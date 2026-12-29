@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,9 +27,14 @@ def _isolated_home(tmp_path, monkeypatch):
 
 def _hook_script(tmp_path: Path, body: str, name: str = "hook.sh") -> Path:
     p = tmp_path / name
-    p.write_text(body, encoding="utf-8")
+    p.write_bytes(body.encode("utf-8"))
     p.chmod(0o755)
     return p
+
+
+def _bash_command(script: Path) -> str:
+    from tools.environments.local import _find_bash
+    return shlex.join([_find_bash(), script.as_posix()])
 
 
 def _run(sub_args: SimpleNamespace) -> str:
@@ -89,9 +95,9 @@ class TestHooksTest:
         capture = tmp_path / "captured.json"
         script = _hook_script(
             tmp_path,
-            f"#!/usr/bin/env bash\ncat - > {capture}\nprintf '{{}}\\n'\n",
+            f"#!/usr/bin/env bash\ncat - > {shlex.quote(capture.as_posix())}\nprintf '{{}}\\n'\n",
         )
-        cfg = {"hooks": {"subagent_stop": [{"command": str(script)}]}}
+        cfg = {"hooks": {"subagent_stop": [{"command": _bash_command(script)}]}}
         with patch("youtab_agent_cli.config.load_config", return_value=cfg):
             _run(SimpleNamespace(
                 hooks_action="test", event="subagent_stop",
@@ -121,7 +127,7 @@ class TestHooksTest:
         cfg = {
             "hooks": {
                 "pre_tool_call": [
-                    {"matcher": "terminal", "command": str(block_script)},
+                    {"matcher": "terminal", "command": _bash_command(block_script)},
                 ],
             },
         }
@@ -168,14 +174,14 @@ class TestHooksDoctor:
             "approvals": [
                 {
                     "event": "on_session_start",
-                    "command": str(script),
+                    "command": _bash_command(script),
                     "approved_at": "2000-01-01T00:00:00Z",
                     "script_mtime_at_approval": "2000-01-01T00:00:00Z",
                 }
             ]
         }), encoding="utf-8")
 
-        cfg = {"hooks": {"on_session_start": [{"command": str(script)}]}}
+        cfg = {"hooks": {"on_session_start": [{"command": _bash_command(script)}]}}
         with patch("youtab_agent_cli.config.load_config", return_value=cfg):
             out = _run(SimpleNamespace(hooks_action="doctor"))
         assert "modified since approval" in out

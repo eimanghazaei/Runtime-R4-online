@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.environments.local import LocalEnvironment
+from tools.environments.local import LocalEnvironment, _quote_bash_path, _bash_safe_path
 from tools.file_operations import ShellFileOperations
 
 
@@ -100,8 +100,8 @@ class TestLocalEnvironmentExecute:
 
     def test_cat_deterministic_content(self, env, tmp_path):
         f = tmp_path / "det.txt"
-        f.write_text(SIMPLE_CONTENT, encoding="utf-8")
-        result = env.execute(f"cat {f}")
+        f.write_bytes(SIMPLE_CONTENT.encode())
+        result = env.execute(f"cat {_quote_bash_path(str(f))}")
         assert result["returncode"] == 0
         assert result["output"] == SIMPLE_CONTENT
         _assert_clean(result["output"])
@@ -214,7 +214,7 @@ class TestSearch:
 class TestExpandPath:
     def test_tilde_exact(self, ops):
         result = ops._expand_path("~/test.txt")
-        expected = f"{Path.home()}/test.txt"
+        expected = _bash_safe_path(f"{Path.home()}/test.txt")
         assert result == expected
         _assert_clean(result)
 
@@ -250,8 +250,8 @@ class TestTerminalOutputCleanliness:
 
     def test_cat(self, env, tmp_path):
         f = tmp_path / "cat_test.txt"
-        f.write_text("CAT_CONTENT_EXACT\n", encoding="utf-8")
-        result = env.execute(f"cat {f}")
+        f.write_bytes(b"CAT_CONTENT_EXACT\n")
+        result = env.execute(f"cat {_quote_bash_path(str(f))}")
         assert result["output"] == "CAT_CONTENT_EXACT\n"
         _assert_clean(result["output"])
 

@@ -1701,7 +1701,9 @@ class ProcessRegistry:
 
     def submit_stdin(self, session_id: str, data: str = "") -> dict:
         """Send data + newline to a running process's stdin (like pressing Enter)."""
-        return self.write_stdin(session_id, data + "\n")
+        session = self.get(session_id)
+        enter = "\r" if _IS_WINDOWS and getattr(session, "_pty", None) else "\n"
+        return self.write_stdin(session_id, data + enter)
 
     def request_close_terminal(self, session_id: str) -> dict:
         """Ask the desktop GUI to close the read-only terminal tab mirroring this
@@ -1744,7 +1746,12 @@ class ProcessRegistry:
 
         if hasattr(session, '_pty') and session._pty:
             try:
-                session._pty.sendeof()
+                if _IS_WINDOWS:
+                    # Win32 console line input ends on Ctrl-Z followed by Enter.
+                    # pywinpty.sendeof sends the POSIX Ctrl-D character.
+                    session._pty.write("\x1a\r")
+                else:
+                    session._pty.sendeof()
                 return {"status": "ok", "message": "EOF sent"}
             except Exception as e:
                 return {"status": "error", "error": str(e)}

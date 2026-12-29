@@ -100,6 +100,7 @@ class TestBuildRelaunchArgv:
 
 class TestRelaunch:
     def test_calls_execvp(self, monkeypatch):
+        monkeypatch.setattr(relaunch_mod.sys, "platform", "linux")
         calls = []
 
         def fake_execvp(path, argv):

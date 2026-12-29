@@ -7,6 +7,7 @@ import os
 import shutil
 import stat
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Union
 from urllib.parse import urlparse
@@ -222,8 +223,18 @@ def atomic_json_write(
             )
             f.flush()
             os.fsync(f.fileno())
-        # Preserve symlinks — swap in-place on the real file (GitHub #16743).
-        real_path = atomic_replace(tmp_path, path)
+        # Concurrent JSON writers on Windows can hold the destination without
+        # FILE_SHARE_DELETE. Retry only the commit of this fully flushed file,
+        # keeping the destination fixed throughout the bounded wait.
+        destination = path.resolve() if path.is_symlink() else path
+        for attempt in range(6):
+            try:
+                real_path = atomic_replace(tmp_path, destination)
+                break
+            except PermissionError as exc:
+                if attempt == 5 or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(0.005 * 2**attempt)
         real_path_obj = Path(real_path)
         _restore_file_owner(real_path_obj, original_owner)
         if mode is not None:

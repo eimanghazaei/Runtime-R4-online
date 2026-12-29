@@ -316,6 +316,38 @@ class TestPairingEndpoints:
     def test_unknown_profile_is_rejected(self):
         assert self.client.get("/api/pairing?profile=ghost").status_code == 404
 
+    def test_pairing_only_accepts_profile_ids(self):
+        assert self.client.get("/api/pairing?profile=default").status_code == 200
+        for invalid in ("../other", "work/subdir", "work\\subdir"):
+            result = self.client.get("/api/pairing", params={"profile": invalid})
+            assert result.status_code == 400
+
+    def test_pairing_refuses_non_identifier_platforms(self):
+        for endpoint, field in (("approve", "code"), ("revoke", "user_id")):
+            for invalid in ("../other", "work/subdir", "work\\subdir"):
+                result = self.client.post(
+                    f"/api/pairing/{endpoint}",
+                    json={"platform": invalid, field: "example"},
+                )
+                assert result.status_code == 400
+
+    def test_pairing_rejects_profile_redirects(self):
+        import os
+        from youtab_constants import get_default_youtab_root
+
+        profiles = get_default_youtab_root() / "profiles"
+        target = profiles / "realprofile"
+        target.mkdir(parents=True, exist_ok=True)
+        alias = profiles / "aliasprofile"
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(alias))
+        else:
+            alias.symlink_to(target, target_is_directory=True)
+        assert self.client.get("/api/pairing?profile=aliasprofile").status_code == 404
+        assert list(target.iterdir()) == []
+
 
 class TestWebhookEndpoints:
     @pytest.fixture(autouse=True)

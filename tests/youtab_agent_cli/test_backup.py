@@ -600,8 +600,9 @@ class TestProfileRestoration:
         run_import(args)
 
         # Only valid profile should get a wrapper
-        assert (wrapper_dir / "valid").exists()
-        assert not (wrapper_dir / "empty").exists()
+        suffix = ".bat" if os.name == "nt" else ""
+        assert (wrapper_dir / ("valid" + suffix)).exists()
+        assert not (wrapper_dir / ("empty" + suffix)).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -911,7 +912,7 @@ class TestQuickSnapshotProjectsKanban:
         monkeypatch.setattr(bk, "_safe_copy_db", _spy)
         snap_id = create_quick_snapshot(youtab_home=youtab_home)
         # The board db was copied via _safe_copy_db (not raw copy).
-        assert any(s.endswith("boards/work/kanban.db") for s in called["db"]), called["db"]
+        assert any(Path(s).as_posix().endswith("boards/work/kanban.db") for s in called["db"]), called["db"]
         copy = youtab_home / "state-snapshots" / snap_id / "kanban" / "boards" / "work" / "kanban.db"
         rows = sqlite3.connect(str(copy)).execute("SELECT * FROM tasks").fetchall()
         assert rows == [("w1", "ship")]

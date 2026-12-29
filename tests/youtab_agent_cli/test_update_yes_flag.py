@@ -12,7 +12,11 @@ import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from youtab_agent_cli.main import cmd_update
+
+pytestmark = pytest.mark.usefixtures("isolated_update_processes")
 
 
 def _make_run_side_effect(

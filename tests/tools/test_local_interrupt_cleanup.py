@@ -89,8 +89,9 @@ def test_kill_process_uses_cached_pgid_if_wrapper_already_exited(monkeypatch):
         if sig == 0:
             raise ProcessLookupError
 
-    monkeypatch.setattr(os, "getpgid", fake_getpgid)
-    monkeypatch.setattr(os, "killpg", fake_killpg)
+    monkeypatch.setattr("tools.environments.local._IS_WINDOWS", False)
+    monkeypatch.setattr(os, "getpgid", fake_getpgid, raising=False)
+    monkeypatch.setattr(os, "killpg", fake_killpg, raising=False)
 
     env._kill_process(proc)
 
@@ -155,8 +156,13 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt():
         assert target_pid is not None, (
             "test setup: couldn't find 'sleep 30' subprocess after 5 s"
         )
-        pgid = os.getpgid(target_pid)
-        assert _pgid_still_alive(pgid), "sanity: subprocess should be alive"
+        if os.name == "nt":
+            wrapper = psutil.Process(target_pid)
+            tree = [wrapper, *wrapper.children(recursive=True)]
+            assert all(p.is_running() for p in tree)
+        else:
+            pgid = os.getpgid(target_pid)
+            assert _pgid_still_alive(pgid), "sanity: subprocess should be alive"
 
         # Now inject a KeyboardInterrupt into the worker thread the same
         # way CPython's signal machinery would.  We use ctypes.PyThreadState_SetAsyncExc
@@ -182,13 +188,14 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt():
         # just the bash wrapper — the 'sleep 30' child too. Under xdist load,
         # process-group disappearance can lag briefly after the worker exits,
         # especially if the process is already dying or waiting to be reaped.
-        assert _wait_for_pgid_exit(pgid), (
-            f"subprocess group {pgid} is STILL ALIVE after worker received "
-            f"KeyboardInterrupt — orphan bug regressed.  This is the "
-            f"sleep-300-survives-SIGTERM scenario from Physikal's Apr 2026 "
-            f"report.  See tools/environments/base.py _wait_for_process "
-            f"except-block.\n{_process_group_snapshot(pgid)}"
-        )
+        if os.name == "nt":
+            _, survivors = psutil.wait_procs(tree, timeout=5)
+            assert not survivors, f"processes survived interrupt: {survivors}"
+        else:
+            assert _wait_for_pgid_exit(pgid), (
+                f"subprocess group {pgid} survived KeyboardInterrupt.\n"
+                f"{_process_group_snapshot(pgid)}"
+            )
         # And the worker should have observed the KeyboardInterrupt (i.e.
         # it re-raised cleanly, not silently swallowed).
         assert result_holder.get("exception") == "KeyboardInterrupt", (

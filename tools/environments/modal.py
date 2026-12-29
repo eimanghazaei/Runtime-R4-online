@@ -11,7 +11,7 @@ import logging
 import shlex
 import tarfile
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
 from youtab_constants import get_youtab_home
@@ -296,7 +296,7 @@ class ModalEnvironment(BaseEnvironment):
         """Upload a single file via base64 piped through stdin."""
         content = Path(host_path).read_bytes()
         b64 = base64.b64encode(content).decode("ascii")
-        container_dir = str(Path(remote_path).parent)
+        container_dir = str(PurePosixPath(remote_path).parent)
         cmd = (
             f"mkdir -p {shlex.quote(container_dir)} && "
             f"base64 -d > {shlex.quote(remote_path)}"
