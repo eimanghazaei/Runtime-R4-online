@@ -336,8 +336,7 @@ class TestImport:
 
 
 
-    @pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions only")
-    def test_restores_secret_files_with_0600_perms(self, tmp_path, monkeypatch):
+    def test_restores_secret_files_with_0600_perms(self, tmp_path, monkeypatch, assert_private_file):
         """Secret files must end up at 0600 after restore (zipfile drops mode bits)."""
         youtab_home = tmp_path / ".youtab-agent-runtime"
         youtab_home.mkdir()
@@ -359,8 +358,7 @@ class TestImport:
         run_import(args)
 
         for rel in (".env", "auth.json", "state.db", "profiles/coder/.env"):
-            mode = (youtab_home / rel).stat().st_mode & 0o777
-            assert mode == 0o600, f"{rel} restored with mode {oct(mode)}, expected 0o600"
+            assert_private_file(youtab_home / rel)
 
 
 # ---------------------------------------------------------------------------
@@ -1220,7 +1218,7 @@ class TestMemoryProviderExternalPaths:
         (outside / "leak.json").unlink()
         outside.rmdir()
 
-    def test_import_restores_external_to_home_relative_location(self, tmp_path, monkeypatch):
+    def test_import_restores_external_to_home_relative_location(self, tmp_path, monkeypatch, assert_private_file):
         """_external/ members restore to ~/<relpath>, not under YOUTAB_AGENT_HOME,
         and credential-shaped files get 0600."""
         dst_home = tmp_path / "dst"
@@ -1245,7 +1243,7 @@ class TestMemoryProviderExternalPaths:
         assert restored.exists()
         assert restored.read_text(encoding="utf-8") == '{"peer":"bob"}'
         # Credential-shaped file tightened.
-        assert (restored.stat().st_mode & 0o777) == 0o600
+        assert_private_file(restored)
         # External state did NOT leak into YOUTAB_AGENT_HOME.
         assert not (youtab_home / "_external").exists()
 

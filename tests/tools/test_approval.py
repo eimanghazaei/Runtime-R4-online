@@ -113,6 +113,8 @@ class TestDetectDangerousRm:
                 )
 
     def test_symlinked_temp_dir_only_exempts_canonical_target(self, tmp_path):
+        import shlex
+
         real_temp = tmp_path / "real-temp"
         real_temp.mkdir()
         linked_temp = tmp_path / "linked-temp"
@@ -120,8 +122,10 @@ class TestDetectDangerousRm:
         basename = "youtab-verify-example.py"
 
         with mock_patch("tempfile.gettempdir", return_value=str(linked_temp)):
-            assert detect_dangerous_command(f"rm -f {linked_temp / basename}")[0] is True
-            assert detect_dangerous_command(f"rm -f {real_temp / basename}") == (
+            linked = shlex.join(["rm", "-f", str(linked_temp / basename)])
+            canonical = shlex.join(["rm", "-f", str(real_temp.resolve() / basename)])
+            assert detect_dangerous_command(linked)[0] is True
+            assert detect_dangerous_command(canonical) == (
                 False,
                 None,
                 None,

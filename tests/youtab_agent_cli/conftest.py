@@ -2,7 +2,42 @@
 
 from __future__ import annotations
 
+import os
+import stat
+
 import pytest
+
+
+@pytest.fixture
+def assert_private_file():
+    def check(path):
+        if os.name != "nt":
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+            return
+
+        import ntsecuritycon
+        import win32api
+        import win32con
+        import win32security as security
+
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        sid = security.GetTokenInformation(token, security.TokenUser)[0]
+        desc = security.GetFileSecurity(
+            str(path), security.DACL_SECURITY_INFORMATION | security.OWNER_SECURITY_INFORMATION
+        )
+        assert desc.GetSecurityDescriptorOwner() == sid
+        assert desc.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED
+        acl = desc.GetSecurityDescriptorDacl()
+        assert acl is not None
+        allowed = set()
+        for i in range(acl.GetAceCount()):
+            (kind, flags), mask, principal = acl.GetAce(i)
+            assert kind == security.ACCESS_ALLOWED_ACE_TYPE and flags == 0
+            assert mask & ntsecuritycon.FILE_READ_DATA and mask & ntsecuritycon.FILE_WRITE_DATA
+            allowed.add(security.ConvertSidToStringSid(principal))
+        assert allowed == {security.ConvertSidToStringSid(sid), "S-1-5-18"}
+
+    return check
 
 
 @pytest.fixture

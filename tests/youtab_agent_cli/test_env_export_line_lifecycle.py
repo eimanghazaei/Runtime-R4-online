@@ -59,16 +59,19 @@ def test_classic_pat_save_via_endpoint_succeeds(youtab_home):
 
 
 
-def test_plain_line_save_and_remove_still_work(youtab_home):
+def test_plain_line_save_and_remove_still_work(youtab_home, assert_private_file):
     """Sanity: the ordinary KEY= path is unchanged."""
     from youtab_agent_cli.config import load_env, remove_env_value, save_env_value
 
     save_env_value("GITHUB_TOKEN", OLD_PAT)
+    assert_private_file(youtab_home / ".env")
     assert load_env()["GITHUB_TOKEN"] == OLD_PAT
     save_env_value("GITHUB_TOKEN", NEW_PAT)
+    assert_private_file(youtab_home / ".env")
     env_text = youtab_home.joinpath(".env").read_text(encoding="utf-8")
     assert env_text.count("GITHUB_TOKEN") == 1
     assert remove_env_value("GITHUB_TOKEN") is True
+    assert_private_file(youtab_home / ".env")
     assert "GITHUB_TOKEN" not in load_env()
 
 

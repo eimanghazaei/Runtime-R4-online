@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import List, Optional, Tuple
 
 from agent.skill_utils import is_excluded_skill_path
+from youtab_agent_cli.private_file import create_private_fd
 
 _PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -993,6 +994,24 @@ def profiles_to_serve(multiplex: bool) -> List[Tuple[str, Path]]:
     return serve
 
 
+def _seed_profile_env(path: Path, source: Path | None = None) -> None:
+    """Create a private profile file without overwriting a concurrent edit."""
+    data = source.read_bytes() if source is not None else (
+        b"# Per-profile secrets for this Youtab profile.\n"
+        b"# API keys and tokens set here override the shell environment.\n"
+        b"# Behavioral settings belong in config.yaml, not here.\n"
+    )
+    with os.fdopen(create_private_fd(path), "wb") as stream:
+        stream.write(data)
+
+
+def _copy_profile_file(src, dst):
+    if Path(dst).name == ".env":
+        _seed_profile_env(Path(dst), Path(src))
+        return dst
+    return shutil.copy2(src, dst)
+
+
 def create_profile(
     name: str,
     clone_from: Optional[str] = None,
@@ -1068,6 +1087,7 @@ def create_profile(
             source_dir,
             profile_dir,
             symlinks=True,
+            copy_function=_copy_profile_file,
             ignore=_clone_all_copytree_ignore(source_dir),
         )
         # Strip runtime files
@@ -1085,16 +1105,7 @@ def create_profile(
                 src = source_dir / filename
                 if src.exists():
                     dst = profile_dir / filename
-                    shutil.copy2(src, dst)
-                    # Tighten .env to owner-only after copy. shutil.copy2
-                    # preserves source mode bits, but if the source's .env
-                    # was loose (host umask 0o022 leaving 0o644), tighten
-                    # explicitly so the clone doesn't inherit weak perms.
-                    if filename == ".env":
-                        try:
-                            os.chmod(str(dst), 0o600)
-                        except OSError:
-                            pass
+                    _copy_profile_file(src, dst)
 
             # Clone installed skills from the source profile. The dashboard's
             # "clone from default" flow is expected to preserve both bundled
@@ -1121,13 +1132,7 @@ def create_profile(
     env_path = profile_dir / ".env"
     if not env_path.exists():
         try:
-            env_path.write_text(
-                "# Per-profile secrets for this Youtab profile.\n"
-                "# API keys and tokens set here override the shell environment.\n"
-                "# Behavioral settings belong in config.yaml, not here.\n",
-                encoding="utf-8",
-            )
-            os.chmod(str(env_path), 0o600)
+            _seed_profile_env(env_path)
         except OSError:
             pass  # best-effort — save_env_value creates the file on demand
 
@@ -1265,16 +1270,7 @@ def backfill_profile_envs(quiet: bool = False) -> List[str]:
         if env_path.exists():
             continue
         try:
-            if default_env.is_file():
-                shutil.copy2(default_env, env_path)
-            else:
-                env_path.write_text(
-                    "# Per-profile secrets for this Youtab profile.\n"
-                    "# API keys and tokens set here override the shell environment.\n"
-                    "# Behavioral settings belong in config.yaml, not here.\n",
-                    encoding="utf-8",
-                )
-            os.chmod(str(env_path), 0o600)
+            _seed_profile_env(env_path, default_env if default_env.is_file() else None)
             backfilled.append(entry.name)
         except OSError as e:
             if not quiet:

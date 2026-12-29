@@ -266,10 +266,28 @@ jobs:
             tests/tools/test_tirith_security.py \
             tests/tools/test_zombie_process_cleanup.py \
             tests/youtab_agent_cli/test_atomic_json_write.py \
+            tests/youtab_agent_cli/test_auth_youtab_provider.py \
+            tests/youtab_agent_cli/test_backup.py \
+            tests/youtab_agent_cli/test_env_export_line_lifecycle.py \
             tests/youtab_agent_cli/test_kanban_boards.py \
             tests/youtab_agent_cli/test_kanban_worker_image_extraction.py \
             tests/youtab_agent_cli/test_managed_uv.py \
+            tests/youtab_agent_cli/test_profiles.py \
             tests/youtab_agent_cli/test_web_ui_build.py
+          # Exercise real links on the hosted Windows runner. Developer
+          # machines without SeCreateSymbolicLinkPrivilege cannot create them.
+          scripts/run_tests.sh -j 4 --file-retries 0 -q \
+            tests/tools/test_approval.py \
+            tests/tools/test_credential_files.py \
+            tests/tools/test_file_tools_cwd_resolution.py \
+            tests/tools/test_pr_6656_regressions.py \
+            tests/tools/test_skill_manager_tool.py \
+            tests/tools/test_skills_guard.py \
+            tests/tools/test_video_analyze.py \
+            tests/youtab_agent_cli/test_ensure_acp_launcher.py \
+            tests/youtab_agent_cli/test_plugins_cmd.py \
+            tests/youtab_agent_cli/test_uninstall_node_symlinks.py \
+            -k 'symlink or test_local_file_read_guard_blocks_env_via_video_extension'
 
   javascript:
     runs-on: ubuntu-latest

@@ -854,7 +854,7 @@ def test_shared_store_seat_belt_refuses_real_home_under_pytest(monkeypatch):
         _youtab_shared_store_path()
 
 
-def test_shared_store_write_and_read_roundtrip(shared_store_env):
+def test_shared_store_write_and_read_roundtrip(shared_store_env, assert_private_file):
     """Write → read must preserve refresh_token + OAuth URLs."""
     from youtab_agent_cli.auth import (
         _youtab_shared_store_path,
@@ -868,9 +868,7 @@ def test_shared_store_write_and_read_roundtrip(shared_store_env):
     path = _youtab_shared_store_path()
     assert path.is_file()
 
-    # Permissions should be 0600 where the platform supports it.
-    mode = path.stat().st_mode & 0o777
-    assert mode == 0o600 or mode == 0o644  # 0o644 on platforms without chmod
+    assert_private_file(path)
 
     loaded = _read_shared_youtab_state()
     assert loaded is not None
