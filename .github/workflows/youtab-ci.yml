@@ -247,6 +247,11 @@ jobs:
         run: npm --prefix website run check:dependency-lock
       - name: Install website lock
         run: npm ci --prefix website
+      - name: Verify packaging and HTML parser compatibility
+        run: |
+          npm ci --prefix plugins/platforms/photon/sidecar --ignore-scripts
+          npm --prefix plugins/platforms/photon/sidecar run postinstall
+          node --test scripts/test_dependency_compatibility.mjs
       - name: Website typecheck
         run: npm --prefix website run typecheck
       - name: Website build
