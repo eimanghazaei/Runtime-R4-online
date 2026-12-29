@@ -334,9 +334,15 @@ def validate_profile_name(name: str) -> None:
     at alias-creation time anyway. ``default`` is a special pass-through —
     it's a valid alias for the built-in root profile.
     """
+    _validated_profile_id(name)
+
+
+def _validated_profile_id(name: str) -> str:
+    """Return only the matched identifier for use as a filesystem component."""
     if name == "default":
-        return  # special alias for ~/.youtab-agent-runtime
-    if not _PROFILE_ID_RE.fullmatch(name):
+        return "default"
+    match = _PROFILE_ID_RE.fullmatch(name)
+    if not match:
         raise ValueError(
             f"Invalid profile name {name!r}. Must match "
             f"[a-z0-9][a-z0-9_-]{{0,63}}"
@@ -347,6 +353,7 @@ def validate_profile_name(name: str) -> None:
             f"the Youtab installation itself or a common system binary.  "
             f"Pick a different name."
         )
+    return match.group(0)
 
 
 def validate_alias_name(name: str) -> None:
@@ -367,14 +374,10 @@ def validate_alias_name(name: str) -> None:
 
 def get_profile_dir(name: str) -> Path:
     """Resolve a validated profile name to its YOUTAB_AGENT_HOME directory."""
-    canon = normalize_profile_name(name)
-    validate_profile_name(canon)
+    canon = _validated_profile_id(normalize_profile_name(name))
     if canon == "default":
         return _get_default_youtab_home()
-    leaf = os.path.basename(canon)
-    if leaf != canon or leaf in ("", ".", ".."):
-        raise ValueError("Expected one profile directory name")
-    return _get_profiles_root() / leaf
+    return _get_profiles_root() / canon
 
 
 def profile_exists(name: str) -> bool:
@@ -997,14 +1000,20 @@ def profiles_to_serve(multiplex: bool) -> List[Tuple[str, Path]]:
     return serve
 
 
-def _creation_path(name: str) -> Path:
+def _creation_path(name: str, *, existing: bool = False) -> Path:
     """Keep new profiles and named clone sources directly under the profile root."""
-    path = get_profile_dir(name)
     if name == "default":
-        return path
-    root = _get_profiles_root().resolve()
+        return _get_default_youtab_home()
+    root = _get_profiles_root()
+    if existing:
+        # A clone can only select a profile already present in the store.
+        path = next((entry for entry in root.iterdir() if entry.name == name), None)
+        if path is None:
+            raise FileNotFoundError(f"Unknown source profile {name!r}")
+    else:
+        path = get_profile_dir(name)
     resolved = path.resolve()
-    if resolved.parent != root or resolved.name != name or path.is_symlink():
+    if resolved.parent != root.resolve() or resolved.name != name or path.is_symlink():
         raise ValueError("Profile directory must not redirect to another location")
     return path
 
@@ -1090,7 +1099,7 @@ def create_profile(
         else:
             clone_from = normalize_profile_name(clone_from)
             validate_profile_name(clone_from)
-            source_dir = _creation_path(clone_from)
+            source_dir = _creation_path(clone_from, existing=True)
         if not source_dir.is_dir():
             raise FileNotFoundError(
                 f"Source profile '{clone_from or 'active'}' does not exist at {source_dir}"

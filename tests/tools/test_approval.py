@@ -84,6 +84,10 @@ class TestSmartApproval:
 
 
 class TestDetectDangerousRm:
+    @pytest.mark.parametrize("target", [r"'C:\work\some file'", "D:/work/report", r"'\\host\share\report'", "~/report"])
+    def test_windows_delete_targets_require_approval(self, target):
+        assert detect_dangerous_command(f"rm -f {target}")[0] is True
+
     def test_rm_flags_after_operands_detected(self):
         # GNU rm permutes options: `rm build/ -rf` == `rm -rf build/`.
         # Port of openai/codex#33464.

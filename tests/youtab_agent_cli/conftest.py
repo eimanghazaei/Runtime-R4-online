@@ -42,10 +42,14 @@ def assert_private_file():
 
 @pytest.fixture
 def isolated_update_processes(monkeypatch):
-    """Keep simulated git updates away from real gateways and pytest workers."""
+    """Keep simulated updates away from real processes and dashboard assets."""
     from youtab_agent_cli import main
     monkeypatch.setattr(main, "_pause_windows_gateways_for_update", lambda: [])
     monkeypatch.setattr(main, "_detect_venv_python_processes", lambda: [])
+    # The Vite builder uses Popen, outside the update tests' subprocess.run
+    # mocks. A real build clears web_dist while parallel router tests import it.
+    # The WSL build-selection case supplies its own stale-build fixture.
+    monkeypatch.setattr(main, "_web_ui_build_needed", lambda web_dir: False)
 
 
 @pytest.fixture

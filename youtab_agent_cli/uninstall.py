@@ -161,13 +161,10 @@ def remove_node_symlinks(youtab_home: Path) -> list:
                 if not link.is_symlink():
                     continue
 
-                # Resolve the link target and confirm it points into our node dir.
-                # os.readlink + manual join handles broken (dangling) links too;
-                # Path.resolve() on a dangling link still returns the target path.
-                target = Path(os.readlink(link))
-                if not target.is_absolute():
-                    target = (link.parent / target)
-                target = target.resolve()
+                # Resolve both sides with the same API. On Windows readlink
+                # returns an extended-length path that differs from node_dir.
+                # Non-strict resolution also supports dangling installer links.
+                target = link.resolve(strict=False)
 
                 if target == node_dir or node_dir in target.parents:
                     link.unlink()
