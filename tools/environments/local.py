@@ -1527,12 +1527,34 @@ class LocalEnvironment(BaseEnvironment):
 
         try:
             if _IS_WINDOWS:
+                import psutil
+
+                # Git Bash may lose an intermediate launcher while taskkill
+                # walks the tree. Keep identities of this live child's existing
+                # descendants so we can also stop any that become detached.
+                if proc.poll() is not None:
+                    return
+                try:
+                    children = psutil.Process(proc.pid).children(recursive=True)
+                except psutil.Error:
+                    children = []
                 try:
                     from gateway.status import terminate_pid
 
                     terminate_pid(proc.pid, force=True)
                 except Exception:
                     proc.kill()
+                finally:
+                    for child in reversed(children):
+                        try:
+                            # psutil checks creation time before killing, so a
+                            # recycled PID does not target an unrelated process.
+                            if child.is_running():
+                                child.kill()
+                        except psutil.NoSuchProcess:
+                            continue
+                        except psutil.AccessDenied:
+                            logger.warning("Cannot stop child process %s", child.pid)
                 try:
                     proc.wait(timeout=2.0)
                 except (subprocess.TimeoutExpired, OSError):

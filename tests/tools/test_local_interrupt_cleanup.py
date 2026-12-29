@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tools.environments import local as local_mod
+import psutil
 from tools.environments.local import LocalEnvironment
 
 
@@ -98,15 +98,58 @@ def test_kill_process_uses_cached_pgid_if_wrapper_already_exited(monkeypatch):
     assert killpg_calls == [(67890, signal.SIGTERM), (67890, 0)]
 
 
-def test_wait_for_process_kills_subprocess_on_keyboardinterrupt():
-    """When KeyboardInterrupt arrives mid-poll, the subprocess group must be
-    killed before the exception is re-raised."""
-    env = LocalEnvironment(cwd="/tmp")
+def test_interrupt_during_drain_start_cleans_up(monkeypatch):
+    env = object.__new__(LocalEnvironment)
+    killed = []
+    proc = SimpleNamespace(pid=123, stdout=None)
+
+    def interrupted_start(_thread):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(env, "_kill_process", killed.append)
+    monkeypatch.setattr(threading.Thread, "start", interrupted_start)
+    with pytest.raises(KeyboardInterrupt):
+        env._wait_for_process(proc)
+    assert killed == [proc]
+
+
+def test_windows_cleanup_stops_detached_descendants(monkeypatch):
+    env = object.__new__(LocalEnvironment)
+    calls = []
+    child = SimpleNamespace(is_running=lambda: True, kill=lambda: calls.append("child"))
+    gone = SimpleNamespace(is_running=lambda: False, kill=lambda: calls.append("gone"))
+    wrapper = SimpleNamespace(children=lambda recursive: [child, gone])
+    proc = SimpleNamespace(pid=123, poll=lambda: None, wait=lambda timeout: None)
+    monkeypatch.setattr("tools.environments.local._IS_WINDOWS", True)
+    monkeypatch.setattr("gateway.status.terminate_pid", lambda pid, force: calls.append(pid))
+    monkeypatch.setattr(psutil, "Process", lambda pid: wrapper)
+    env._kill_process(proc)
+    assert calls == [123, "child"]
+
+
+def test_wait_for_process_kills_subprocess_on_keyboardinterrupt(tmp_path, monkeypatch):
+    """Interrupt the real poll loop and verify the whole child tree exits."""
+    env = LocalEnvironment(cwd=str(tmp_path))
     try:
         result_holder = {}
         proc_holder = {}
         started = threading.Event()
-        raise_at = [None]  # set by the main thread to tell worker when
+        run_bash = env._run_bash
+
+        def track_command(command, **kwargs):
+            proc = run_bash(command, **kwargs)
+            if "sleep 30" in command:
+                proc_holder["proc"] = proc
+                poll = proc.poll
+
+                def observed_poll():
+                    started.set()
+                    return poll()
+
+                monkeypatch.setattr(proc, "poll", observed_poll)
+            return proc
+
+        monkeypatch.setattr(env, "_run_bash", track_command)
 
         # Drive execute() on a separate thread so we can SIGNAL-interrupt it
         # via a thread-targeted exception without killing our test process.
@@ -121,45 +164,19 @@ def test_wait_for_process_kills_subprocess_on_keyboardinterrupt():
 
         t = threading.Thread(target=worker, daemon=True)
         t.start()
-        # Wait until the subprocess actually exists.  LocalEnvironment.execute
-        # does init_session() (one spawn) before the real command, so we need
-        # to wait until a sleep 30 is visible.  Use pgrep-style lookup via
-        # /proc to find the bash process running our sleep.
-        deadline = time.monotonic() + 20.0  # generous: init_session + spawn dilate under CI load
-        target_pid = None
-        while time.monotonic() < deadline:
-            # Walk our children and grand-children to find one running 'sleep 30'
-            try:
-                import psutil  # optional — fall back if absent
-                for p in psutil.Process(os.getpid()).children(recursive=True):
-                    try:
-                        if "sleep 30" in " ".join(p.cmdline()):
-                            target_pid = p.pid
-                            break
-                    except (psutil.NoSuchProcess, psutil.AccessDenied):
-                        continue
-            except ImportError:
-                # Fall back to ps
-                ps = subprocess.run(
-                    ["ps", "-eo", "pid,ppid,pgid,cmd"], capture_output=True, text=True,
-                )
-                for line in ps.stdout.splitlines():
-                    if "sleep 30" in line and "grep" not in line:
-                        parts = line.split()
-                        if parts and parts[0].isdigit():
-                            target_pid = int(parts[0])
-                            break
-            if target_pid:
-                break
-            time.sleep(0.1)
-
-        assert target_pid is not None, (
-            "test setup: couldn't find 'sleep 30' subprocess after 5 s"
-        )
+        # Anchor observation to the exact Popen we own. Matching a command
+        # line can find the launcher before it has even spawned the sleeper.
+        assert started.wait(timeout=20), "command did not start"
+        target_pid = proc_holder["proc"].pid
         if os.name == "nt":
             wrapper = psutil.Process(target_pid)
-            tree = [wrapper, *wrapper.children(recursive=True)]
-            assert all(p.is_running() for p in tree)
+            deadline = time.monotonic() + 10
+            while True:
+                tree = [wrapper, *wrapper.children(recursive=True)]
+                if any(p.name().lower() == "sleep.exe" for p in tree):
+                    break
+                assert time.monotonic() < deadline, "sleep child did not start"
+                time.sleep(0.02)
         else:
             pgid = os.getpgid(target_pid)
             assert _pgid_still_alive(pgid), "sanity: subprocess should be alive"
