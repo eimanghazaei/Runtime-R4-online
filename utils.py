@@ -113,17 +113,7 @@ def atomic_replace(tmp_path: Union[str, Path], target: Union[str, Path]) -> str:
     real_path = os.path.realpath(target_str) if os.path.islink(target_str) else target_str
     tmp_str = str(tmp_path)
     try:
-        # A concurrent reader or writer may briefly hold the destination
-        # without FILE_SHARE_DELETE on Windows. Keep the rename atomic and
-        # propagate persistent permission failures after a bounded wait.
-        for attempt in range(6):
-            try:
-                os.replace(tmp_str, real_path)
-                break
-            except PermissionError as exc:
-                if attempt == 5 or getattr(exc, "winerror", None) not in (5, 32, 33):
-                    raise
-                time.sleep(0.005 * 2**attempt)
+        os.replace(tmp_str, real_path)
     except OSError as exc:
         if exc.errno not in (errno.EXDEV, errno.EBUSY):
             raise
@@ -233,8 +223,18 @@ def atomic_json_write(
             )
             f.flush()
             os.fsync(f.fileno())
-        # Preserve symlinks — swap in-place on the real file (GitHub #16743).
-        real_path = atomic_replace(tmp_path, path)
+        # Concurrent JSON writers on Windows can hold the destination without
+        # FILE_SHARE_DELETE. Retry only the commit of this fully flushed file,
+        # keeping the destination fixed throughout the bounded wait.
+        destination = path.resolve() if path.is_symlink() else path
+        for attempt in range(6):
+            try:
+                real_path = atomic_replace(tmp_path, destination)
+                break
+            except PermissionError as exc:
+                if attempt == 5 or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(0.005 * 2**attempt)
         real_path_obj = Path(real_path)
         _restore_file_owner(real_path_obj, original_owner)
         if mode is not None:

@@ -322,6 +322,15 @@ class TestPairingEndpoints:
             result = self.client.get("/api/pairing", params={"profile": invalid})
             assert result.status_code == 400
 
+    def test_pairing_refuses_non_identifier_platforms(self):
+        for endpoint, field in (("approve", "code"), ("revoke", "user_id")):
+            for invalid in ("../other", "work/subdir", "work\\subdir"):
+                result = self.client.post(
+                    f"/api/pairing/{endpoint}",
+                    json={"platform": invalid, field: "example"},
+                )
+                assert result.status_code == 400
+
     def test_pairing_rejects_profile_redirects(self):
         import os
         from youtab_constants import get_default_youtab_root
