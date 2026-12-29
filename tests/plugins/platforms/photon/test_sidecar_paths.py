@@ -94,8 +94,13 @@ def test_dir_writable_probe(tmp_path) -> None:
     ro.mkdir()
     ro.chmod(0o555)
     try:
-        if os.geteuid() == 0:  # pragma: no cover - root ignores perms
-            pytest.skip("root bypasses directory permissions")
+        if os.name == "nt" or os.geteuid() == 0:
+            # chmod cannot revoke directory write access here. A regular
+            # file still exercises the failed creation probe on these hosts.
+            blocked = tmp_path / "not-a-directory"
+            blocked.touch()
+            assert sidecar_paths.dir_writable(blocked) is False
+            return
         assert sidecar_paths.dir_writable(ro) is False
     finally:
         ro.chmod(0o755)

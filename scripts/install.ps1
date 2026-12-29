@@ -1091,7 +1091,9 @@ function Test-NodeVersionOk {
     } catch {
         return $false
     }
-    return ($v.Major -eq 22 -and $v.Minor -ge 20) -or ($v -ge [version]'24.12.0')
+    return ($v.Major -eq 22 -and $v -ge [version]'22.22.2') -or
+           ($v.Major -eq 24 -and $v -ge [version]'24.15.0') -or
+           ($v.Major -ge 26)
 }
 
 function Test-Node {
@@ -1105,7 +1107,7 @@ function Test-Node {
             $script:HasNode = $true
             return $true
         }
-        Write-Warn "Node.js $version is unsupported for the desktop build (need ^22.20 or >=24.12)"
+        Write-Warn "Node.js $version is unsupported for the desktop build (need ^22.22.2, ^24.15 or >=26)"
     }
 
     # Prefer a Youtab-managed Node from a previous run over a too-old system one.

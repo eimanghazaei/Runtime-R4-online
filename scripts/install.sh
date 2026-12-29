@@ -782,9 +782,10 @@ check_git() {
 
 # Match the root and desktop engines, including native build dependencies.
 node_satisfies_build() {
-    [[ "$1" =~ ^v?([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || return 1
-    local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
-    (( (major == 22 && minor >= 20) || (major == 24 && minor >= 12) || major > 24 ))
+    [[ "$1" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+    local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+    (( (major == 22 && (minor > 22 || (minor == 22 && patch >= 2))) ||
+       (major == 24 && minor >= 15) || major >= 26 ))
 }
 
 check_node() {
@@ -810,7 +811,7 @@ check_node() {
     fi
 
     if command -v node &> /dev/null; then
-        log_warn "Node.js $(node --version) is unsupported for the desktop build (need ^22.20 or >=24.12) — installing Youtab-managed Node $NODE_VERSION LTS..."
+        log_warn "Node.js $(node --version) is unsupported for the desktop build (need ^22.22.2, ^24.15 or >=26) — installing Youtab-managed Node $NODE_VERSION LTS..."
     elif [ "$DISTRO" = "termux" ]; then
         log_info "Node.js not found — installing Node.js via pkg..."
     else

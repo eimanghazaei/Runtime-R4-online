@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "postinstall": "node ../plugins/platforms/photon/sidecar/patch-domutils.mjs",
     "docusaurus": "docusaurus",
     "prestart": "node scripts/prebuild.mjs",
     "start": "docusaurus start",
@@ -37,6 +38,8 @@
     "typescript": "5.9.3"
   },
   "overrides": {
+    "domutils": "4.1.2",
+    "parse5": "8.1.1",
     "serialize-javascript": "^7.0.5",
     "uuid": "^14.0.0",
     "@docusaurus/core": "3.9.2",
