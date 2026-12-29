@@ -334,15 +334,9 @@ def validate_profile_name(name: str) -> None:
     at alias-creation time anyway. ``default`` is a special pass-through —
     it's a valid alias for the built-in root profile.
     """
-    _validated_profile_id(name)
-
-
-def _validated_profile_id(name: str) -> str:
-    """Return only the matched identifier for use as a filesystem component."""
     if name == "default":
-        return "default"
-    match = _PROFILE_ID_RE.fullmatch(name)
-    if not match:
+        return
+    if not _PROFILE_ID_RE.fullmatch(name):
         raise ValueError(
             f"Invalid profile name {name!r}. Must match "
             f"[a-z0-9][a-z0-9_-]{{0,63}}"
@@ -353,7 +347,6 @@ def _validated_profile_id(name: str) -> str:
             f"the Youtab installation itself or a common system binary.  "
             f"Pick a different name."
         )
-    return match.group(0)
 
 
 def validate_alias_name(name: str) -> None:
@@ -374,7 +367,8 @@ def validate_alias_name(name: str) -> None:
 
 def get_profile_dir(name: str) -> Path:
     """Resolve a validated profile name to its YOUTAB_AGENT_HOME directory."""
-    canon = _validated_profile_id(normalize_profile_name(name))
+    canon = normalize_profile_name(name)
+    validate_profile_name(canon)
     if canon == "default":
         return _get_default_youtab_home()
     return _get_profiles_root() / canon
@@ -1000,22 +994,35 @@ def profiles_to_serve(multiplex: bool) -> List[Tuple[str, Path]]:
     return serve
 
 
-def _creation_path(name: str, *, existing: bool = False) -> Path:
-    """Keep new profiles and named clone sources directly under the profile root."""
+def _check_profile_location(path: Path, name: str) -> None:
+    """Reject directory symlinks and Windows junctions redirecting profile data."""
+    resolved = path.resolve()
+    if resolved.parent != _get_profiles_root().resolve() or resolved.name != name or path.is_symlink():
+        raise ValueError("Profile directory must not redirect to another location")
+
+
+def _new_profile_dir(name: str) -> Path:
+    """Check the absolute destination before any filesystem operation."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise ValueError("Invalid profile directory name")
+    root = os.path.abspath(_get_profiles_root())
+    candidate = os.path.abspath(os.path.join(root, name))
+    if not candidate.startswith(root + os.sep):
+        raise ValueError("Profile path escapes the profile root")
+    path = Path(candidate)
+    _check_profile_location(path, name)
+    return path
+
+
+def _clone_source(name: str) -> Path:
+    """Select a directory from the profile store, independently of creation."""
     if name == "default":
         return _get_default_youtab_home()
-    root = _get_profiles_root()
-    if existing:
-        # A clone can only select a profile already present in the store.
-        path = next((entry for entry in root.iterdir() if entry.name == name), None)
-        if path is None:
-            raise FileNotFoundError(f"Unknown source profile {name!r}")
-    else:
-        path = get_profile_dir(name)
-    resolved = path.resolve()
-    if resolved.parent != root.resolve() or resolved.name != name or path.is_symlink():
-        raise ValueError("Profile directory must not redirect to another location")
-    return path
+    for entry in _get_profiles_root().iterdir():
+        if entry.name == name:
+            _check_profile_location(entry, name)
+            return entry
+    raise FileNotFoundError(f"Unknown source profile {name!r}")
 
 
 def _seed_profile_env(path: Path, source: Path | None = None) -> None:
@@ -1085,7 +1092,7 @@ def create_profile(
             "Cannot create a profile named 'default' — it is the built-in profile (~/.youtab-agent-runtime)."
         )
 
-    profile_dir = _creation_path(canon)
+    profile_dir = _new_profile_dir(canon)
     if profile_dir.exists():
         raise FileExistsError(f"Profile '{canon}' already exists at {profile_dir}")
 
@@ -1099,7 +1106,7 @@ def create_profile(
         else:
             clone_from = normalize_profile_name(clone_from)
             validate_profile_name(clone_from)
-            source_dir = _creation_path(clone_from, existing=True)
+            source_dir = _clone_source(clone_from)
         if not source_dir.is_dir():
             raise FileNotFoundError(
                 f"Source profile '{clone_from or 'active'}' does not exist at {source_dir}"
