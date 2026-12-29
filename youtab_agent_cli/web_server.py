@@ -12668,10 +12668,8 @@ def _pairing_store(profile: Optional[str] = None):
     dashboard and desktop always read the global store, so an operator on a
     named profile approves into a whitelist their gateway never consults.
 
-    ``PairingStore`` resolves the profile's home itself (``default`` maps back
-    to the global store), so this only needs to validate the name — no
-    ``_profile_scope`` needed, and nothing process-global is swapped across
-    the ``await`` boundary.
+    PairingStore can create and migrate files. Select an existing on-disk
+    profile before giving it a storage name. Nothing process-global changes.
     """
     from gateway.pairing import PairingStore
 
@@ -12679,9 +12677,22 @@ def _pairing_store(profile: Optional[str] = None):
     if not requested or requested.lower() == "current":
         return PairingStore()
 
-    _resolve_profile_dir(requested)  # 400/404 on an unknown profile
+    _resolve_profile_dir(requested)  # Retain the shared 400/404 profile checks.
+    if requested == "default":
+        return PairingStore(profile="default")
 
-    return PairingStore(profile=requested)
+    from youtab_constants import get_default_youtab_root
+
+    profiles = (get_default_youtab_root() / "profiles").resolve()
+    try:
+        directory = next((p for p in profiles.iterdir() if p.name == requested), None)
+    except FileNotFoundError:
+        directory = None
+    # A symlink or junction must never redirect an approval to a different
+    # profile, even when both names exist under this root.
+    if directory is None or directory.resolve() != directory or not directory.is_dir():
+        raise HTTPException(status_code=404, detail="Pairing profile not found.")
+    return PairingStore(profile=directory.name)
 
 
 @app.get("/api/pairing")
