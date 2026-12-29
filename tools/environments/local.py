@@ -1469,7 +1469,11 @@ class LocalEnvironment(BaseEnvironment):
 
         _popen_kwargs = {"creationflags": windows_hide_flags()} if _IS_WINDOWS else {}
 
-        proc = subprocess.Popen(
+        if _IS_WINDOWS and os.name == "nt":
+            from tools.environments.windows_job import spawn
+        else:
+            spawn = subprocess.Popen
+        proc = spawn(
             args,
             text=True,
             env=run_env,
@@ -1515,24 +1519,53 @@ class LocalEnvironment(BaseEnvironment):
                 try:
                     proc.poll()
                 except Exception:
-                    pass
+                    logger.debug("Could not reap wrapper for group %s", pgid, exc_info=True)
                 if not _group_alive(pgid):
                     return True
                 time.sleep(0.05)
             try:
                 proc.poll()
             except Exception:
-                pass
+                logger.debug("Final wrapper poll failed for group %s", pgid, exc_info=True)
             return not _group_alive(pgid)
 
         try:
             if _IS_WINDOWS:
+                import psutil
+
+                job = getattr(proc, "_youtab_job", None)
+                if isinstance(job, int):
+                    from tools.environments.windows_job import terminate
+
+                    if terminate(job):
+                        proc.wait(timeout=2.0)
+                        return
+
+                # Hosts that prohibit nested jobs still get best-effort tree
+                # cleanup using process identities captured before taskkill.
+                if proc.poll() is not None:
+                    return
+                try:
+                    children = psutil.Process(proc.pid).children(recursive=True)
+                except psutil.Error:
+                    children = []
                 try:
                     from gateway.status import terminate_pid
 
                     terminate_pid(proc.pid, force=True)
                 except Exception:
                     proc.kill()
+                finally:
+                    for child in reversed(children):
+                        try:
+                            # psutil checks creation time before killing, so a
+                            # recycled PID does not target an unrelated process.
+                            if child.is_running():
+                                child.kill()
+                        except psutil.NoSuchProcess:
+                            continue
+                        except psutil.AccessDenied:
+                            logger.warning("Cannot stop child process %s", child.pid)
                 try:
                     proc.wait(timeout=2.0)
                 except (subprocess.TimeoutExpired, OSError):
