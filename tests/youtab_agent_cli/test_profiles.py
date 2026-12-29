@@ -124,12 +124,28 @@ class TestGetProfileDir:
 class TestCreateProfile:
     """Tests for create_profile()."""
 
+    @pytest.mark.parametrize("redirect", ["source", "destination", "env"])
+    def test_refuses_redirected_clone_paths_before_copy(self, profile_env, monkeypatch, redirect):
+        source = create_profile("source", no_alias=True)
+        destination = get_profile_dir("copy")
+        redirected = {"source": source, "destination": destination, "env": source / ".env"}[redirect]
+        original_resolve = Path.resolve
 
-    def test_seeds_placeholder_env_file(self, profile_env):
+        def resolve(path, *args, **kwargs):
+            if path == redirected:
+                return profile_env / "outside" / path.name
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+        with pytest.raises(ValueError, match="redirect|outside"):
+            create_profile("copy", clone_from="source", no_alias=True)
+        assert not destination.exists()
+
+
+    def test_seeds_placeholder_env_file(self, profile_env, assert_private_file):
         """Fresh profiles get their own .env (owner-only) so channel/env
         writes are profile-scoped from day one instead of falling through
         to the shell environment / root install."""
-        import stat
         profile_dir = create_profile("coder", no_alias=True)
         env_path = profile_dir / ".env"
         assert env_path.exists()
@@ -139,13 +155,12 @@ class TestCreateProfile:
             line.startswith("#") or not line.strip()
             for line in content.splitlines()
         )
-        mode = stat.S_IMODE(env_path.stat().st_mode)
-        assert mode == 0o600
+        assert_private_file(env_path)
 
 
 
 
-    def test_clone_config_copies_files(self, profile_env):
+    def test_clone_config_copies_files(self, profile_env, assert_private_file):
         tmp_path = profile_env
         default_home = tmp_path / ".youtab-agent-runtime"
         # Create source config files in default profile
@@ -159,7 +174,17 @@ class TestCreateProfile:
         assert cloned_config["_config_version"] == DEFAULT_CONFIG["_config_version"]
         assert cloned_config["model"] == "test"
         assert (profile_dir / ".env").read_text(encoding="utf-8").strip() == "KEY=val"
+        assert_private_file(profile_dir / ".env")
         assert (profile_dir / "SOUL.md").read_text(encoding="utf-8") == "Be helpful."
+
+    def test_clone_all_keeps_env_private_and_exclusive(self, profile_env, assert_private_file):
+        source = profile_env / ".youtab-agent-runtime" / ".env"
+        source.write_bytes(b"EXAMPLE=value\n")
+        clone = create_profile("full", clone_all=True, no_alias=True) / ".env"
+        assert_private_file(clone)
+        with pytest.raises(FileExistsError):
+            profiles._seed_profile_env(clone)
+        assert clone.read_bytes() == source.read_bytes()
 
 
 
@@ -227,8 +252,7 @@ class TestBackfillProfileEnvs:
     gives pre-#44792 profiles (created before .env seeding) their own
     .env, copied from the default install so credentials don't break."""
 
-    def test_copies_default_env_into_envless_profiles(self, profile_env):
-        import stat
+    def test_copies_default_env_into_envless_profiles(self, profile_env, assert_private_file):
         tmp_path = profile_env
         (tmp_path / ".youtab-agent-runtime" / ".env").write_text("OPENROUTER_API_KEY=root-key\n", encoding="utf-8")
         p1 = create_profile("old1", no_alias=True)
@@ -242,7 +266,7 @@ class TestBackfillProfileEnvs:
         assert sorted(backfilled) == ["old1", "old2"]
         for p in (p1, p2):
             assert (p / ".env").read_text(encoding="utf-8") == "OPENROUTER_API_KEY=root-key\n"
-            assert stat.S_IMODE((p / ".env").stat().st_mode) == 0o600
+            assert_private_file(p / ".env")
 
 
     def test_placeholder_when_default_has_no_env(self, profile_env):

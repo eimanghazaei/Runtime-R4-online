@@ -24,7 +24,7 @@ _MOVE_WRITE_THROUGH = 0x00000008
 
 
 def _win32() -> tuple[Any, ...]:
-    if sys.platform != "win32":
+    if os.name != "nt":
         raise RuntimeError("Windows SSH runtime is only available on Windows")
     import ntsecuritycon
     import pywintypes

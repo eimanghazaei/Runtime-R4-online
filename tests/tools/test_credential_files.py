@@ -397,12 +397,15 @@ class TestIterCacheFiles:
         doc_dir.mkdir(parents=True)
         (doc_dir / "upload.zip").write_bytes(b"PK\x03\x04")
         (doc_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+        (doc_dir / "nested").mkdir()
+        (doc_dir / "nested" / "note.txt").write_text("example", encoding="utf-8")
         monkeypatch.setenv("YOUTAB_AGENT_HOME", str(youtab_home))
 
         entries = iter_cache_files()
         names = {Path(e["container_path"]).name for e in entries}
         assert "upload.zip" in names
         assert "report.pdf" in names
+        assert any(e["container_path"].endswith("/documents/nested/note.txt") for e in entries)
 
     def test_skips_symlinks(self, tmp_path, monkeypatch):
         """Symlinks inside cache dirs are skipped."""

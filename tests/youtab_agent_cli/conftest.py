@@ -2,15 +2,54 @@
 
 from __future__ import annotations
 
+import os
+import stat
+
 import pytest
 
 
 @pytest.fixture
+def assert_private_file():
+    def check(path):
+        if os.name != "nt":
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+            return
+
+        import ntsecuritycon
+        import win32api
+        import win32con
+        import win32security as security
+
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        sid = security.GetTokenInformation(token, security.TokenUser)[0]
+        desc = security.GetFileSecurity(
+            str(path), security.DACL_SECURITY_INFORMATION | security.OWNER_SECURITY_INFORMATION
+        )
+        assert desc.GetSecurityDescriptorOwner() == sid
+        assert desc.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED
+        acl = desc.GetSecurityDescriptorDacl()
+        assert acl is not None
+        allowed = set()
+        for i in range(acl.GetAceCount()):
+            (kind, flags), mask, principal = acl.GetAce(i)
+            assert kind == security.ACCESS_ALLOWED_ACE_TYPE and flags == 0
+            assert mask & ntsecuritycon.FILE_READ_DATA and mask & ntsecuritycon.FILE_WRITE_DATA
+            allowed.add(security.ConvertSidToStringSid(principal))
+        assert allowed == {security.ConvertSidToStringSid(sid), "S-1-5-18"}
+
+    return check
+
+
+@pytest.fixture
 def isolated_update_processes(monkeypatch):
-    """Keep simulated git updates away from real gateways and pytest workers."""
+    """Keep simulated updates away from real processes and dashboard assets."""
     from youtab_agent_cli import main
     monkeypatch.setattr(main, "_pause_windows_gateways_for_update", lambda: [])
     monkeypatch.setattr(main, "_detect_venv_python_processes", lambda: [])
+    # The Vite builder uses Popen, outside the update tests' subprocess.run
+    # mocks. A real build clears web_dist while parallel router tests import it.
+    # The WSL build-selection case supplies its own stale-build fixture.
+    monkeypatch.setattr(main, "_web_ui_build_needed", lambda web_dir: False)
 
 
 @pytest.fixture

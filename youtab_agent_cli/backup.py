@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from youtab_constants import get_default_youtab_root, get_youtab_home, display_youtab_home
+from youtab_agent_cli.private_file import restore_private_file
 
 logger = logging.getLogger(__name__)
 
@@ -806,20 +807,18 @@ def run_import(args) -> None:
                 target = home_dir / ext_rel
                 # Security: the resolved target must stay under the home dir.
                 try:
-                    target.resolve().relative_to(home_dir)
+                    resolved_target = target.resolve()
+                    resolved_target.relative_to(home_dir)
                 except ValueError:
                     errors.append(f"  {member}: path traversal blocked")
                     continue
                 try:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    with zf.open(member) as src, open(target, "wb") as dst:
-                        dst.write(src.read())
                     # External provider configs commonly hold credentials.
                     if target.suffix in {".json", ".env", ".conf"} or target.name in _SECRET_FILE_NAMES:
-                        try:
-                            os.chmod(target, 0o600)
-                        except OSError:
-                            pass
+                        restore_private_file(resolved_target, zf.read(member))
+                    else:
+                        target.write_bytes(zf.read(member))
                     restored += 1
                     restored_external += 1
                 except (PermissionError, OSError) as exc:
@@ -851,17 +850,18 @@ def run_import(args) -> None:
 
             # Security: reject absolute paths and traversals
             try:
-                target.resolve().relative_to(youtab_root.resolve())
+                resolved_target = target.resolve()
+                resolved_target.relative_to(youtab_root.resolve())
             except ValueError:
                 errors.append(f"  {rel}: path traversal blocked")
                 continue
 
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member) as src, open(target, "wb") as dst:
-                    dst.write(src.read())
                 if target.name in _SECRET_FILE_NAMES:
-                    os.chmod(target, 0o600)
+                    restore_private_file(resolved_target, zf.read(member))
+                else:
+                    target.write_bytes(zf.read(member))
                 restored += 1
             except (PermissionError, OSError) as exc:
                 errors.append(f"  {rel}: {exc}")

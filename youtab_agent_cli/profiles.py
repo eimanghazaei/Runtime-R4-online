@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import List, Optional, Tuple
 
 from agent.skill_utils import is_excluded_skill_path
+from youtab_agent_cli.private_file import create_private_fd
 
 _PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -334,8 +335,8 @@ def validate_profile_name(name: str) -> None:
     it's a valid alias for the built-in root profile.
     """
     if name == "default":
-        return  # special alias for ~/.youtab-agent-runtime
-    if not _PROFILE_ID_RE.match(name):
+        return
+    if not _PROFILE_ID_RE.fullmatch(name):
         raise ValueError(
             f"Invalid profile name {name!r}. Must match "
             f"[a-z0-9][a-z0-9_-]{{0,63}}"
@@ -993,6 +994,55 @@ def profiles_to_serve(multiplex: bool) -> List[Tuple[str, Path]]:
     return serve
 
 
+def _check_profile_location(path: Path, name: str) -> None:
+    """Reject directory symlinks and Windows junctions redirecting profile data."""
+    resolved = path.resolve()
+    if resolved.parent != _get_profiles_root().resolve() or resolved.name != name or path.is_symlink():
+        raise ValueError("Profile directory must not redirect to another location")
+
+
+def _new_profile_dir(name: str) -> Path:
+    """Check the absolute destination before any filesystem operation."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise ValueError("Invalid profile directory name")
+    root = os.path.abspath(_get_profiles_root())
+    candidate = os.path.abspath(os.path.join(root, name))
+    if not candidate.startswith(root + os.sep):
+        raise ValueError("Profile path escapes the profile root")
+    path = Path(candidate)
+    _check_profile_location(path, name)
+    return path
+
+
+def _clone_source(name: str) -> Path:
+    """Select a directory from the profile store, independently of creation."""
+    if name == "default":
+        return _get_default_youtab_home()
+    for entry in _get_profiles_root().iterdir():
+        if entry.name == name:
+            _check_profile_location(entry, name)
+            return entry
+    raise FileNotFoundError(f"Unknown source profile {name!r}")
+
+
+def _seed_profile_env(path: Path, source: Path | None = None) -> None:
+    """Create a private profile file without overwriting a concurrent edit."""
+    data = source.read_bytes() if source is not None else (
+        b"# Per-profile secrets for this Youtab profile.\n"
+        b"# API keys and tokens set here override the shell environment.\n"
+        b"# Behavioral settings belong in config.yaml, not here.\n"
+    )
+    with os.fdopen(create_private_fd(path), "wb") as stream:
+        stream.write(data)
+
+
+def _copy_profile_file(src, dst):
+    if Path(dst).name == ".env":
+        _seed_profile_env(Path(dst), Path(src))
+        return dst
+    return shutil.copy2(src, dst)
+
+
 def create_profile(
     name: str,
     clone_from: Optional[str] = None,
@@ -1042,7 +1092,7 @@ def create_profile(
             "Cannot create a profile named 'default' — it is the built-in profile (~/.youtab-agent-runtime)."
         )
 
-    profile_dir = get_profile_dir(canon)
+    profile_dir = _new_profile_dir(canon)
     if profile_dir.exists():
         raise FileExistsError(f"Profile '{canon}' already exists at {profile_dir}")
 
@@ -1056,11 +1106,15 @@ def create_profile(
         else:
             clone_from = normalize_profile_name(clone_from)
             validate_profile_name(clone_from)
-            source_dir = get_profile_dir(clone_from)
+            source_dir = _clone_source(clone_from)
         if not source_dir.is_dir():
             raise FileNotFoundError(
                 f"Source profile '{clone_from or 'active'}' does not exist at {source_dir}"
             )
+        source_root = source_dir.resolve()
+        for filename in _CLONE_CONFIG_FILES + _CLONE_SUBDIR_FILES:
+            if not (source_dir / filename).resolve().is_relative_to(source_root):
+                raise ValueError("Profile file resolves outside the clone source")
 
     if clone_all and source_dir:
         # Full copy of source profile (exclude sibling ~/.youtab-agent-runtime/profiles/)
@@ -1068,6 +1122,7 @@ def create_profile(
             source_dir,
             profile_dir,
             symlinks=True,
+            copy_function=_copy_profile_file,
             ignore=_clone_all_copytree_ignore(source_dir),
         )
         # Strip runtime files
@@ -1085,16 +1140,7 @@ def create_profile(
                 src = source_dir / filename
                 if src.exists():
                     dst = profile_dir / filename
-                    shutil.copy2(src, dst)
-                    # Tighten .env to owner-only after copy. shutil.copy2
-                    # preserves source mode bits, but if the source's .env
-                    # was loose (host umask 0o022 leaving 0o644), tighten
-                    # explicitly so the clone doesn't inherit weak perms.
-                    if filename == ".env":
-                        try:
-                            os.chmod(str(dst), 0o600)
-                        except OSError:
-                            pass
+                    _copy_profile_file(src, dst)
 
             # Clone installed skills from the source profile. The dashboard's
             # "clone from default" flow is expected to preserve both bundled
@@ -1121,13 +1167,7 @@ def create_profile(
     env_path = profile_dir / ".env"
     if not env_path.exists():
         try:
-            env_path.write_text(
-                "# Per-profile secrets for this Youtab profile.\n"
-                "# API keys and tokens set here override the shell environment.\n"
-                "# Behavioral settings belong in config.yaml, not here.\n",
-                encoding="utf-8",
-            )
-            os.chmod(str(env_path), 0o600)
+            _seed_profile_env(env_path)
         except OSError:
             pass  # best-effort — save_env_value creates the file on demand
 
@@ -1265,16 +1305,7 @@ def backfill_profile_envs(quiet: bool = False) -> List[str]:
         if env_path.exists():
             continue
         try:
-            if default_env.is_file():
-                shutil.copy2(default_env, env_path)
-            else:
-                env_path.write_text(
-                    "# Per-profile secrets for this Youtab profile.\n"
-                    "# API keys and tokens set here override the shell environment.\n"
-                    "# Behavioral settings belong in config.yaml, not here.\n",
-                    encoding="utf-8",
-                )
-            os.chmod(str(env_path), 0o600)
+            _seed_profile_env(env_path, default_env if default_env.is_file() else None)
             backfilled.append(entry.name)
         except OSError as e:
             if not quiet:

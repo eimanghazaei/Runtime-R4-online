@@ -84,6 +84,10 @@ class TestSmartApproval:
 
 
 class TestDetectDangerousRm:
+    @pytest.mark.parametrize("target", [r"'C:\work\some file'", "D:/work/report", r"'\\host\share\report'", "~/report"])
+    def test_windows_delete_targets_require_approval(self, target):
+        assert detect_dangerous_command(f"rm -f {target}")[0] is True
+
     def test_rm_flags_after_operands_detected(self):
         # GNU rm permutes options: `rm build/ -rf` == `rm -rf build/`.
         # Port of openai/codex#33464.
@@ -113,6 +117,8 @@ class TestDetectDangerousRm:
                 )
 
     def test_symlinked_temp_dir_only_exempts_canonical_target(self, tmp_path):
+        import shlex
+
         real_temp = tmp_path / "real-temp"
         real_temp.mkdir()
         linked_temp = tmp_path / "linked-temp"
@@ -120,8 +126,10 @@ class TestDetectDangerousRm:
         basename = "youtab-verify-example.py"
 
         with mock_patch("tempfile.gettempdir", return_value=str(linked_temp)):
-            assert detect_dangerous_command(f"rm -f {linked_temp / basename}")[0] is True
-            assert detect_dangerous_command(f"rm -f {real_temp / basename}") == (
+            linked = shlex.join(["rm", "-f", str(linked_temp / basename)])
+            canonical = shlex.join(["rm", "-f", str(real_temp.resolve() / basename)])
+            assert detect_dangerous_command(linked)[0] is True
+            assert detect_dangerous_command(canonical) == (
                 False,
                 None,
                 None,

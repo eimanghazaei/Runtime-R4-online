@@ -89,6 +89,19 @@ def test_absolute_terminal_cwd_used_verbatim(_isolated_cwd, monkeypatch):
     assert resolved == (workspace / "target.py")
 
 
+def _container_symlink(tmp_path, monkeypatch):
+    # Keep a real host link at the container's absolute POSIX path. On Windows
+    # a rooted path without a drive uses the current drive.
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "host-project"
+    target.mkdir()
+    link = tmp_path / "workspace-projects"
+    link.symlink_to(target, target_is_directory=True)
+    mount = PurePosixPath("/", *link.parts[1:])
+    assert Path(str(mount)).resolve() == target.resolve()
+    return mount, PurePosixPath("/", *target.parts[1:])
+
+
 def test_container_absolute_input_path_does_not_follow_host_symlink(tmp_path, monkeypatch):
     """Docker paths are sandbox-local and must not be host-dereferenced.
 
@@ -97,10 +110,7 @@ def test_container_absolute_input_path_does_not_follow_host_symlink(tmp_path, mo
     host rewrites the path before Docker sees it, making file tools and terminal
     disagree about where the file lives.
     """
-    host_project = tmp_path / "host-project"
-    host_project.mkdir()
-    container_mount = tmp_path / "workspace-projects"
-    container_mount.symlink_to(host_project, target_is_directory=True)
+    container_mount, host_project = _container_symlink(tmp_path, monkeypatch)
     monkeypatch.setattr(terminal_tool, "_get_env_config", lambda: {"env_type": "docker"})
     monkeypatch.setattr(terminal_tool, "_active_environments", {})
 
@@ -120,10 +130,7 @@ def test_container_path_normalization_uses_posix_path_syntax():
 
 def test_container_relative_path_keeps_container_cwd_symlink(tmp_path, monkeypatch):
     """Relative Docker paths should stay under the container cwd textually."""
-    host_project = tmp_path / "host-project"
-    host_project.mkdir()
-    container_mount = tmp_path / "workspace-projects"
-    container_mount.symlink_to(host_project, target_is_directory=True)
+    container_mount, host_project = _container_symlink(tmp_path, monkeypatch)
     monkeypatch.setattr(terminal_tool, "_get_env_config", lambda: {"env_type": "docker"})
     monkeypatch.setattr(terminal_tool, "_active_environments", {})
     terminal_tool.record_session_cwd("default", str(container_mount))
